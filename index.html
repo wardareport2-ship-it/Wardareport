@@ -647,6 +647,13 @@ html[data-fx="off"] :is(.stile,.dr-fin-card):hover{transform:none}
    <div class="xl" style="margin-top:12px"><button class="btn" id="rpc">Check (nothing changes)</button><button class="btn pri" id="rpg" hidden>Fix the differences</button></div>
    <p class="mu" id="rpm" style="margin-top:8px" aria-live="polite"></p><div id="rpo"></div>
   </details>
+  <details open style="margin-top:16px;border-top:1px solid var(--bd);padding-top:12px">
+   <summary style="cursor:pointer;font-weight:750">Clear all numbers (no deleting, works with the Firebase limit)</summary>
+   <p class="mu">Sets every stock number to zero by hiding all existing imports, sales, transfers and write-offs. It needs only one tiny write, so it works even when Firebase daily delete limits are reached. Nothing is erased: the old records stay in the database and can be shown again with Undo. The product list is kept. After clearing, run Sync from your start date to load BILLZ data again. Note: hidden records still count when the app loads, so this does not lower Firebase reads or storage.</p>
+   <div class="row3" style="margin-top:10px"><div><label>Type CLEAR to confirm</label><input id="cnc" autocomplete="off"></div></div>
+   <div class="xl" style="margin-top:12px"><button class="btn dng" id="cnb" disabled>Clear all numbers</button> <button class="btn" id="cnu">Undo: show old data again</button></div>
+   <p class="mu" id="cnm" style="margin-top:8px" aria-live="polite"></p>
+  </details>
   <details style="margin-top:16px;border-top:1px solid var(--bd);padding-top:12px">
    <summary style="cursor:pointer;font-weight:750">DELETE ALL DATA and start fresh from BILLZ</summary>
    <p class="mu"><b>Permanent.</b> Deletes every record in the database: imports, sales, transfers, write-offs, the product catalog (products, colors, sizes, categories, photos), the sync status and the saved copy in this browser. Nothing is kept in the Deleted tab. A backup file downloads first (keep it). Then it loads the BILLZ catalog and categories again from scratch and syncs all imports, transfers, write-offs and sales from the start date, month by month. Use the date of your very first import in BILLZ. Pieces that never came in as a BILLZ import will be missing. Login sessions are not touched.</p>
@@ -2373,7 +2380,7 @@ async function bzAutoOnce(){
 (()=>{const d=new Date();d.setDate(d.getDate()-7);let last='',au='0';try{last=localStorage.getItem('bzLast')||'';au=localStorage.getItem('bzAuto')||'0'}catch(e){}
  $('#bzf').value=iso(d);$('#bzt').value=today();$('#bza').value=au;if(last)$('#bzst').textContent='Last sync: '+new Date(last).toLocaleString('en-GB');
  $('#bza').onchange=()=>{try{localStorage.setItem('bzAuto',$('#bza').value)}catch(e){}};
- $('#bzallgo').onclick=()=>bzSyncAll(false);$('#bzck').onclick=bzCheck;$('#bzfs').value=today();$('#bzfp').onclick=bzFreshPrepare;{const c=$('#bzac'),bt=$('#bzar'),df=$('#bzaf');if(c&&bt){const d0=new Date();d0.setFullYear(d0.getFullYear()-2);if(df)df.value=iso(d0);c.oninput=()=>{bt.disabled=c.value.trim().toUpperCase()!=='DELETE ALL'};bt.onclick=bzWipeAll}}$('#bzpb').onclick=()=>{if(!bzBusy)bzProducts()};
+ $('#bzallgo').onclick=()=>bzSyncAll(false);$('#bzck').onclick=bzCheck;$('#bzfs').value=today();$('#bzfp').onclick=bzFreshPrepare;{const c=$('#cnc'),bt=$('#cnb'),un=$('#cnu');if(c&&bt){c.oninput=()=>{bt.disabled=c.value.trim().toUpperCase()!=='CLEAR'};bt.onclick=clearNumbers}if(un)un.onclick=undoClearNumbers}{const c=$('#bzac'),bt=$('#bzar'),df=$('#bzaf');if(c&&bt){const d0=new Date();d0.setFullYear(d0.getFullYear()-2);if(df)df.value=iso(d0);c.oninput=()=>{bt.disabled=c.value.trim().toUpperCase()!=='DELETE ALL'};bt.onclick=bzWipeAll}}$('#bzpb').onclick=()=>{if(!bzBusy)bzProducts()};
  setInterval(()=>{if($('#bza').value==='1'&&auth&&auth.currentUser)bzAutoOnce()},10*60*1000)})();
 
 /* ---------- Billz files: auto-detect and open the right screen ---------- */
@@ -3008,6 +3015,31 @@ const populateDatalists=()=>{
  const ids={brand:'#d-brand',cat:'#d-cat',color:'#d-color',size:'#d-size'};
  for(const f of fields){const el=$(ids[f]);if(el)el.innerHTML=[...sets[f]].sort((a,b)=>a.localeCompare(b)).map(v=>`<option value="${esc(v)}">`).join('');}
 };
+/* 1.9.0 "Clear all numbers": one marker document (stock_reset_marker.resetAt) hides every stock record (imports, sales,
+   transfers, write-offs) written before that moment. Nothing is deleted and only one write is needed. Catalog data is kept. */
+function visibleMoves(){const rm=_movesById.get('stock_reset_marker'),r=rm?Number(rm.resetAt)||0:0;
+ return Array.from(_movesById.values()).filter(x=>!r||x.type==='meta'||x._id==='stock_reset_marker'||(x.ts||0)>r).sort((a,b)=>(b.ts||0)-(a.ts||0))}
+async function clearNumbers(){
+ const m=$('#cnm'),b=$('#cnb'),say=(t,bad)=>{m.textContent=t;m.className=bad?'bad':'mu'};
+ if(bzBusy){say('Another BILLZ task is running. Refresh the page (Ctrl+F5) and try again.',1);return}
+ b.disabled=true;
+ try{
+  const at=Date.now(),data={type:'meta',ts:0,by:me,resetAt:at,resetAtIso:new Date(at).toISOString()};
+  say('Saving the clear marker…');
+  const w=writeBatch(fs);w.set(doc(fs,'moves','stock_reset_marker'),data);
+  await Promise.race([w.commit(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('Firebase did not answer for 30 seconds. Check your internet connection or the Firebase limits, then try again.')),30000))]);
+  _movesById.set('stock_reset_marker',{...data,_id:'stock_reset_marker'});
+  moves=visibleMoves();_bs=null;_renderModelSource=null;try{refreshRenderModel(true);render()}catch(e){}
+  say('Done: all stock numbers are cleared. Old records are only hidden (still in the database). Now run Sync from your start date to load BILLZ data again.');
+ }catch(e){console.error(e);say('Not cleared: '+((e&&(e.code||e.message))||'unknown')+'.',1)}
+ finally{b.disabled=$('#cnc').value.trim().toUpperCase()!=='CLEAR'}
+}
+async function undoClearNumbers(){
+ const m=$('#cnm'),say=(t,bad)=>{m.textContent=t;m.className=bad?'bad':'mu'};
+ try{const w=writeBatch(fs);w.delete(doc(fs,'moves','stock_reset_marker'));await w.commit();_movesById.delete('stock_reset_marker');
+  moves=visibleMoves();_bs=null;_renderModelSource=null;try{refreshRenderModel(true);render()}catch(e){}
+  say('Old records are visible again.')}catch(e){console.error(e);say('Could not undo: '+((e&&(e.code||e.message))||'unknown')+'.',1)}
+}
 function startMovesListener(u){
  _snapshotUnsub=onSnapshot(collection(fs,'moves'),async snap=>{
   // A server-written marker lets already-open sessions on other devices sign out immediately.
@@ -3025,7 +3057,7 @@ function startMovesListener(u){
   }
   if(_snapshotRenderTimer)clearTimeout(_snapshotRenderTimer);
   _snapshotRenderTimer=setTimeout(()=>{
-   moves=Array.from(_movesById.values()).sort((a,b)=>(b.ts||0)-(a.ts||0));
+   moves=visibleMoves();
    _renderModelSource=null;populateDatalists();setLocalCacheNotice('');
    if(view!=='bz')render();
    if(currentLanguage!=='en')queueActiveLanguageRefresh();

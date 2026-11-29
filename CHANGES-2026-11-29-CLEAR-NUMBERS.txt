@@ -1,0 +1,11 @@
+NEW: BILLZ > Advanced BILLZ tools > "Clear all numbers (no deleting, works with the Firebase limit)"
+
+How: writes ONE document moves/stock_reset_marker {type:'meta', resetAt:<now>}. visibleMoves() hides every record
+(imports, sales, transfers, write-offs) whose ts <= resetAt. Catalog (type 'meta') records are kept, so products stay
+listed with zero stock. Records written after the marker (new sync / new entries) are visible.
+Re-syncing BILLZ re-writes the same stable IDs with a fresh ts, so they reappear after the marker.
+Undo button deletes the marker (1 delete) and shows the old records again.
+
+Limits: hidden records are still in Firestore. They still count as reads each time the app loads and as storage.
+If the daily READ quota is exhausted the app cannot load fresh data until it resets (midnight Pacific) or Blaze is enabled.
+Syncing ~17,000+ BILLZ records needs ~17,000+ writes (free plan: 20,000 writes/day).
