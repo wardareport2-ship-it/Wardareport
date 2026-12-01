@@ -780,8 +780,26 @@ async function collectBillz(rangeFrom, rangeTo, opts = {}) {
       verify = { ok: Math.abs(bs - ss) < 0.5 && Math.abs(br - sr) < 0.5, bs: Math.round(bs), br: Math.round(br), ss: Math.round(ss), sr: Math.round(sr) };
     } catch (e) { console.warn('BILLZ total check failed:', cut(e.message, 160)); }
   }
+  // Store-to-store transfers (accepted only), used by the Mini App picture reports. Opt-in: the nightly snapshot does not need them.
+  let transfersError = '';
+  if (opts.includeTransfers) {
+    try {
+      const list = await fetchRows('/v2/transfer', { start_date: rangeFrom + ' 00:00:00', end_date: rangeTo + ' 23:59:59' }, ['transfer', 'transfers']);
+      const accepted = t => t && t.accepted_at && !/^(0001|1970)/.test(String(t.accepted_at));
+      for (const t of list.filter(accepted).slice(0, 400)) {
+        const from = shopNameById.get(String(t.departure_shop_id)) || '', to = shopNameById.get(String(t.arrival_shop_id)) || '', d = dateOnly(t.created_at);
+        if (!from || !to || !d || d < rangeFrom || d > rangeTo) continue;
+        const items = await fetchRows('/v2/transfer-items/' + t.id, {}, ['items'], 1000);
+        for (const it of items) {
+          const q = Math.round(Number(it.arrived_measurement_value) || Number(it.transfer_measurement_value) || 0); if (q <= 0) continue;
+          const p = resolve(it), ext = String(t.external_id || t.id);
+          add(`mv|${ext}|${from}|${to}|${p.bc || p.sku || p.name}|${p.color}|${p.size}`, { ...p, type: 'move', from, to, qty: q, date: d, note: 'Billz transfer #' + ext, source: 'billz-report', autoSync: true });
+        }
+      }
+    } catch (e) { transfersError = cut(e.message, 180); console.warn('BILLZ transfers unavailable:', transfersError); }
+  }
   const rows = [...generated.values()];
-  return { rows, daily, verify, paymentsByStore, counts: { imports: imports.length, writeoffs: writeoffs.length, salesRows: sales.length, savedRows: rows.length, paymentStores: Object.values(paymentsByStore).filter(x => x.available).length } };
+  return { rows, daily, verify, paymentsByStore, transfersError, counts: { imports: imports.length, writeoffs: writeoffs.length, salesRows: sales.length, savedRows: rows.length, paymentStores: Object.values(paymentsByStore).filter(x => x.available).length } };
 }
 
 // Nightly / daily snapshot: one day from BILLZ, archived in Supabase.
@@ -906,11 +924,30 @@ function monthRange(key) {
   const partial = key === today.slice(0, 7), from = key + '-01', to = partial ? today : key + '-' + String(fullDays).padStart(2, '0');
   return { key, from, to, partial, fullDays, days: dayCount(from, to) };
 }
-function summarizeMonth(r, rows, daily, verify, paymentsByStore = {}) {
+function summarizeMonth(r, rows, daily, verify, paymentsByStore = {}, transfersError = '') {
   const d = aggregate(rows, r.to, { top: 40 });
+  // Store-to-store transfers, grouped per product. scope = '' (all stores) or a store name (sent + received by it).
+  const moveRows = rows.filter(x => x.type === 'move');
+  const moveInfo = scope => {
+    const by = new Map();
+    for (const x of moveRows) {
+      const sent = !scope || normName(x.from) === normName(scope), got = !scope || normName(x.to) === normName(scope);
+      if (!sent && !got) continue;
+      const k = productKey(x), q = qty(x.qty);
+      const o = by.get(k) || { ...x, q: 0, o: 0, i: 0, cm: new Map(), fm: new Map() };
+      o.q += q; if (scope) { if (sent) o.o += q; if (got) o.i += q; }
+      addColor(o.cm, x.color, q);
+      const fk = x.from + '→' + x.to; o.fm.set(fk, (o.fm.get(fk) || 0) + q);
+      if (!o.photo && x.photo) o.photo = x.photo;
+      by.set(k, o);
+    }
+    return by;
+  };
+  const moveOut = o => ({ q: o.q, ...(o.o || o.i ? { o: o.o, i: o.i } : {}), c: [...o.cm.values()].sort((a, b) => b.qty - a.qty).slice(0, 8).map(c => [c.color ? colorLabelUz(c.color) : '', c.qty]), f: [...o.fm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, q]) => [k.split('→')[0], k.split('→')[1], q]) });
+  const moveList = scope => { const m = moveInfo(scope); const arr = [...m.values()].sort((a, b) => b.q - a.q); return { map: m, total: arr.reduce((t, x) => t + x.q, 0), top: arr.slice(0, 15).map((x, i) => ({ n: cut(productLabel(x), 70), p: i < 10 ? (picUrl(x.photo) || '') : '', t: moveOut(x) })) }; };
   const desc = (a, b) => b.qty - a.qty;
   const colorsOut = list => [...(list || [])].sort(desc).slice(0, 8).map(c => [colorLabelUz(c.color), c.qty]);
-  const prod = (x, photo) => ({ n: cut(productLabel(x), 70), s: x.sold, rt: x.returned, p: photo ? (picUrl(x.photo) || '') : '', c: [...(x.colorMap ? x.colorMap.values() : [])].sort(desc).slice(0, 6).map(c => [c.color ? colorLabelUz(c.color) : '', c.qty]) });
+  const prod = (x, photo, mm) => ({ n: cut(productLabel(x), 70), s: x.sold, rt: x.returned, p: photo ? (picUrl(x.photo) || '') : '', ...(mm && mm.get(productKey(x)) ? { t: moveOut(mm.get(productKey(x))) } : {}), c: [...(x.colorMap ? x.colorMap.values() : [])].sort(desc).slice(0, 6).map(c => [c.color ? colorLabelUz(c.color) : '', c.qty]) });
   const series = name => {
     const s = Array(r.fullDays).fill(0), i = Array(r.fullDays).fill(0);
     for (const [store, days] of Object.entries(daily || {})) {
@@ -919,23 +956,25 @@ function summarizeMonth(r, rows, daily, verify, paymentsByStore = {}) {
     }
     return { s, i };
   };
+  const mvAll = moveList('');
   const stores = STORE_MENU.map(m => {
+    const mvS = moveList(m.name);
     const st = d.stores.find(x => normName(x.store) === normName(m.name));
     const imp = d.importsRows.filter(x => normName(x.to) === normName(m.name)).reduce((a, x) => a + Math.abs(qty(x.qty)), 0);
     const off = d.writeoffRows.filter(x => normName(x.from) === normName(m.name)).reduce((a, x) => a + Math.abs(qty(x.qty)), 0);
     const payments = paymentsByStore[normName(m.name)] || { available: false, cash: 0, card: 0, other: 0, total: 0, methods: [] };
-    return { key: m.key, name: m.name, sold: st ? st.gross : 0, ret: st ? st.returns : 0, net: st ? st.net : 0, imp, off, payments, colors: st ? colorsOut(st.colors) : [], top: st ? st.salesProducts.map((x, i) => prod(x, i < 10)) : [], daily: series(m.name) };
+    return { key: m.key, name: m.name, sold: st ? st.gross : 0, ret: st ? st.returns : 0, net: st ? st.net : 0, imp, off, payments, colors: st ? colorsOut(st.colors) : [], top: st ? st.salesProducts.map((x, i) => prod(x, i < 10, mvS.map)) : [], trf: mvS.total, mv: mvS.top, daily: series(m.name) };
   });
   const paymentTotals = combineBillzPayments(stores.map(x => x.payments));
   return {
-    meta: { ...dashLabels(r.key), month: r.key, from: r.from, to: r.to, days: r.days, fullDays: r.fullDays, partial: r.partial, built: new Date().toISOString(), verify: verify || null, paymentAnalytics: { available: paymentTotals.available, partial: paymentTotals.partial, storesAvailable: paymentTotals.storesAvailable, storesExpected: paymentTotals.storesExpected } },
-    all: { sold: d.gross, ret: d.returns, net: d.net, imp: d.importQty, off: d.writeoffQty, payments: paymentTotals, colors: colorsOut(d.colors), top: d.salesProducts.map((x, i) => prod(x, i < 10)), daily: series('') },
+    meta: { ...dashLabels(r.key), transfersError: transfersError || '', month: r.key, from: r.from, to: r.to, days: r.days, fullDays: r.fullDays, partial: r.partial, built: new Date().toISOString(), verify: verify || null, paymentAnalytics: { available: paymentTotals.available, partial: paymentTotals.partial, storesAvailable: paymentTotals.storesAvailable, storesExpected: paymentTotals.storesExpected } },
+    all: { sold: d.gross, ret: d.returns, net: d.net, imp: d.importQty, off: d.writeoffQty, payments: paymentTotals, colors: colorsOut(d.colors), top: d.salesProducts.map((x, i) => prod(x, i < 10, mvAll.map)), trf: mvAll.total, mv: mvAll.top, daily: series('') },
     stores
   };
 }
 // Versioned dashboard cache: bypass the old summaries once without deleting any Supabase rows.
 // Completed dates are rechecked periodically; the live day/rolling periods refresh more often.
-const DASH_CACHE_VERSION = '2026-11-13-management-analytics-r1';
+const DASH_CACHE_VERSION = '2026-12-01-transfers-r1';
 const DASH_CURRENT_TTL_MS = 3 * 60 * 1000;
 const DASH_COMPLETED_TTL_MS = 12 * 60 * 60 * 1000;
 const DASH_UNVERIFIED_TTL_MS = 60 * 60 * 1000;
@@ -946,8 +985,8 @@ const dashBuildKey = monthKey => `dashbuild:${DASH_CACHE_VERSION}:${monthKey}`;
 async function dashBuild(monthKey) {
   const r = monthRange(monthKey);
   try {
-    const { rows, daily, verify, paymentsByStore } = await collectBillz(r.from, r.to, { verify: true, includePayments: true });
-    const payload = summarizeMonth(r, rows, daily, verify, paymentsByStore);
+    const { rows, daily, verify, paymentsByStore, transfersError } = await collectBillz(r.from, r.to, { verify: true, includePayments: true, includeTransfers: true });
+    const payload = summarizeMonth(r, rows, daily, verify, paymentsByStore, transfersError);
     const saved = await cacheSet(dashDataKey(monthKey), payload);
     if (!saved) throw new Error('Dashboard ma’lumotlarini Supabase cache ga saqlab bo‘lmadi.');
     return payload;

@@ -1,0 +1,31 @@
+NEW: "📸 Rasm qilib guruhga yuborish" in the Telegram Mini App (/tg/)
+
+Where: Kunlik / Haftalik / Oylik tab -> "Top 10 mahsulot".
+  - Button on each product: sends ONE picture card = product photo, total sold, and
+    how many were sold per colour in the selected period (e.g. Dekabr 2026), with colour bars.
+  - Button above the list: sends a "Top 10" picture (photos + colour counts).
+  Respects the selected store chip (Hammasi / Amani / Warda / Afiya noor / Warda 2).
+  A confirmation asks first, so nothing is posted by accident.
+
+How it works: the picture is drawn in the phone (canvas) -> POST /.netlify/functions/tg-send-report
+  -> checks Telegram signature + group membership -> sendPhoto to the saved private group
+  (Stock Book > Reports > Access Management), or TELEGRAM_REPORT_CHAT_ID if set.
+  Product photos are fetched through the same function (action:'img') so the canvas is never blocked by CORS.
+
+Files: netlify/functions/tg-send-report.mjs (new), tg/index.html (changed).
+Deploy: upload both to GitHub/Netlify as usual. No new environment variables, no Supabase change.
+The bot must be able to post in the group (it is already an administrator).
+Note: only the first 6 colours per product are stored in the month summary; any remaining sales
+appear as "Boshqa ranglar" so the total always matches.
+
+--- UPDATE: transfers included ---
+The monthly/weekly/daily data now also loads store-to-store TRANSFERS from BILLZ (/v2/transfer, accepted transfers only).
+  - netlify/lib/telegram-report-core.cjs: collectBillz(includeTransfers), summarizeMonth adds per product
+    t = {q, c:[colours], f:[from,to,qty]} plus all.mv / stores[].mv (top transferred products) and trf (total moved).
+  - Mini App: new KPI "Ko'chirildi", new card "🚚 Ko'chirmalar", and a "🚚 ko'chirildi N" line on each Top-10 product.
+  - Pictures: the product card now has a 2nd block "Ko'chirmalar — ranglar bo'yicha" + "Qayerdan -> qayerga";
+    transfer-only products get their own card; one button sends a "Ko'chirmalar — Top 10" picture.
+  - Store chip selected: transfers sent + received by that store (card shows Yuborildi / Qabul qilindi).
+IMPORTANT: DASH_CACHE_VERSION was changed, so the first time each month is opened it is rebuilt from BILLZ
+(slower once, ~1 extra BILLZ call per transfer). If BILLZ transfers fail, the card shows the reason instead of numbers.
+Files changed in this update: netlify/lib/telegram-report-core.cjs, tg/index.html.
