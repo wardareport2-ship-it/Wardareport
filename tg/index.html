@@ -366,12 +366,14 @@ function report(a){
   const s=sc(a),m=a.meta,n=v=>fmt(v||0);
   const ver=S.scope!=='all'?'':m.verify?(m.verify.ok?'<span class="dl up">✓ BILLZ jami bilan mos</span>':`<span class="dl dn">⚠ BILLZ jami: ${n(m.verify.bs)} / ${n(m.verify.br)}</span>`):'<span class="dl flat">BILLZ bilan solishtirilmadi</span>';
   const k=[['Sotildi',s.sold],['Qaytarildi',s.ret],['Sof savdo',s.net],['Kirim',s.imp],['Ko‘chirildi',s.trf],['Hisobdan chiqarildi',s.off]].map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${n(v)}</div></div>`).join('');
-  let h=`<section class="card fade"><div class="row"><h2 style="margin:0">${esc(m.label)}</h2>${ver}</div><div class="kpis" style="margin-top:12px">${k}</div></section>`;
+  let h=`<button class="shb wide" data-share="full" style="margin-top:12px">📸 Butun hisobotni rasm qilib guruhga yuborish</button><section class="card fade"><div class="row"><h2 style="margin:0">${esc(m.label)}</h2>${ver}</div><div class="kpis" style="margin-top:12px">${k}</div></section>`;
   if(m.days>1){const d=s.daily,mx=Math.max(1,...d.s);let r='';for(let i=0;i<m.days;i++){const dt=addDays(m.from,i);r+=`<div class="cl" style="grid-template-columns:48px 1fr auto"><span>${dt.slice(8)}.${dt.slice(5,7)}</span><div class="bar c"><i style="width:${(d.s[i]||0)/mx*100}%"></i></div><b>${n(d.s[i])}</b></div>`}h+=`<section class="card fade"><h2>Kunlar bo‘yicha sotuv</h2>${r}</section>`}
   h+=paymentCard(s);
   if(S.scope==='all'&&a.stores)h+=`<section class="card fade"><h2>Do‘konlar<small>tegib tanlang</small></h2>${a.stores.map(x=>`<button class="st" data-s="${x.key}"><div class="row"><span class="n">${esc(x.name)}</span><span><b>${n(x.sold)}</b> <span class="mu">sotildi</span></span></div><div class="mu" style="font-size:12px">qaytdi ${n(x.ret)} · kirim ${n(x.imp)} · chiqarildi ${n(x.off)}</div></button>`).join('')}</section>`;
   const top=s.top.slice(0,10);
   h+=`<section class="card fade"><h2>Top 10 mahsulot</h2>${top.length?`<button class="shb wide" data-share="top">📸 Top 10 ni rasm qilib guruhga yuborish</button>`+top.map((x,i)=>`<div class="tp"><div class="rk">${i+1}</div><div class="ph">${x.p?`<img loading="lazy" src="${esc(x.p)}" alt="" onerror="this.remove()">`:'🛍️'}</div><div class="b"><div class="row"><div class="nm">${esc(x.n)}</div><div class="q">${n(x.s)}</div></div>${prodChips(x.c)}${x.t?`<div class="mu" style="font-size:11.5px;margin-top:5px">🚚 ko‘chirildi: <b>${n(x.t.q)}</b></div>`:''}<div style="margin-top:7px"><button class="shb" data-share="${i}">📸 Rasm qilib yuborish</button></div></div></div>`).join(''):'<p class="mu">Bu davrda savdo yo‘q.</p>'}</section>`;
+  const cl=(s.colors||[]).filter(k=>k[1]>0).slice(0,8),cmx=Math.max(1,...cl.map(k=>k[1]));
+  h+=`<section class="card fade"><h2>🎨 Eng ko‘p sotilgan ranglar<small>${esc(m.label)}</small></h2>${cl.length?`<p style="margin:0 0 8px"><span class="dl up">№1 ${esc(cl[0][0]||'rangsiz')} · ${n(cl[0][1])} dona</span></p>`+cl.map(([nm,q])=>`<div class="cl"><span style="font-weight:600">${esc(nm||'rangsiz')}</span><div class="bar c"><i style="width:${q/cmx*100}%"></i></div><b style="text-align:right">${n(q)}</b></div>`).join(''):'<p class="mu">Bu davrda rangli savdo ma’lumoti yo‘q.</p>'}</section>`;
   const mvl=(s.mv||[]).slice(0,10);
   h+=`<section class="card fade"><h2>🚚 Ko‘chirmalar<small>do‘konlararo</small></h2>${m.transfersError?`<p class="mu">BILLZ ko‘chirma ma’lumotini bermadi: ${esc(m.transfersError)}</p>`:mvl.length?`<button class="shb wide" data-share="mvtop">📸 Ko‘chirmalarni rasm qilib guruhga yuborish</button>`+mvl.map((x,i)=>`<div class="tp"><div class="rk">${i+1}</div><div class="ph">${x.p?`<img loading="lazy" src="${esc(x.p)}" alt="" onerror="this.remove()">`:'🛍️'}</div><div class="b"><div class="row"><div class="nm">${esc(x.n)}</div><div class="q">${n(x.t.q)}</div></div>${prodChips(x.t.c)}<div class="mu" style="font-size:11.5px;margin-top:5px">${x.t.f.map(f=>esc(f[0])+' → '+esc(f[1])+': '+n(f[2])).join(' · ')}</div><div style="margin-top:7px"><button class="shb" data-share="m${i}">📸 Rasm qilib yuborish</button></div></div></div>`).join(''):'<p class="mu">Bu davrda ko‘chirma yo‘q.</p>'}</section>`;
   let t='';try{t=new Date(m.built).toLocaleString('uz-UZ',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}catch(e){}
@@ -488,14 +490,14 @@ async function productCard(a,x){
     +(t?'\n\n🚚 Ko‘chirildi: '+fmt(t.q)+' dona'+(trows.length?'\n'+trows.map(r=>'• '+r.n+': '+fmt(r.q)).join('\n'):'')+(flows.length?'\n'+flows.map(f=>f[0]+' → '+f[1]+': '+fmt(f[2])).join('\n'):''):'');
   return {image:cv.toDataURL('image/jpeg',.9),caption:cap.slice(0,1000)};
 }
-async function topCard(a,list,mode){
-  const W=1080,RH=148,H=230+list.length*RH+90,ims=await Promise.all(list.map(x=>photoImg(x.p)));
+async function topCard(a,list,mode,pre){
+  pre=pre||{h:0};const W=1080,RH=148,H=230+pre.h+list.length*RH+90,ims=await Promise.all(list.map(x=>photoImg(x.p)));
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');paintFrame(c,W,H);const meta=periodTitle(a);
-  c.fillStyle='#121835';c.font='800 50px '+FONT;c.fillText(mode==='mv'?'🚚 Ko‘chirmalar — Top '+list.length:'Top '+list.length+' mahsulot — sotuv',48,100);
+  c.fillStyle='#121835';c.font='800 50px '+FONT;c.fillText(pre.title||(mode==='mv'?'🚚 Ko‘chirmalar — Top '+list.length:'Top '+list.length+' mahsulot — sotuv'),48,100);
   c.fillStyle='#68739b';c.font='600 28px '+FONT;c.fillText(meta.period+' · '+meta.store,48,148);
-  const lines=[];
+  const lines=[];if(pre.draw)pre.draw(c,W,190);
   list.forEach((x,i)=>{
-    const y=190+i*RH;c.fillStyle='#fff';rr(c,32,y,W-64,RH-14,24);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=2;c.stroke();
+    const y=190+pre.h+i*RH;c.fillStyle='#fff';rr(c,32,y,W-64,RH-14,24);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=2;c.stroke();
     c.fillStyle='#98a1c4';c.font='800 30px '+FONT;c.textAlign='center';c.fillText(String(i+1),68,y+78);c.textAlign='left';
     drawPhoto(c,ims[i],100,y+10,114,114);
     c.fillStyle='#121835';c.font='700 29px '+FONT;c.fillText(fit(c,x.n,600),236,y+50);
@@ -508,16 +510,44 @@ async function topCard(a,list,mode){
     lines.push((i+1)+'. '+x.n+' — '+fmt(val)+(cols.length?' ('+cols.map(k=>(k[0]||'rangsiz')+' '+fmt(k[1])).join(', ')+')':''));
   });
   footer(c,W,H,a);
+  if(pre.caption)return {image:cv.toDataURL('image/jpeg',.88),caption:pre.caption.slice(0,1000)};
   return {image:cv.toDataURL('image/jpeg',.88),caption:((mode==='mv'?'🚚 Ko‘chirmalar — Top ':'🏆 Top ')+list.length+' — '+meta.period+' · '+meta.store+'\n'+lines.join('\n')).slice(0,1000)};
+}
+const KIND_UZ={day:'Kunlik',week:'Haftalik',month:'Oylik'};
+async function fullCard(a){
+  const sd=sc(a),m=a.meta,meta=periodTitle(a),top=sd.top.slice(0,10),cols=(sd.colors||[]).filter(k=>k[1]>0).slice(0,8),n=v=>fmt(v||0);
+  const kp=[['Sotildi',sd.sold],['Qaytarildi',sd.ret],['Sof savdo',sd.net],['Kirim',sd.imp],['Ko‘chirildi',sd.trf],['Chiqarildi',sd.off]];
+  const h=300+(cols.length?120+cols.length*64:0)+90;
+  const title=(KIND_UZ[m.kind]||'')+' hisobot';
+  const pre={h,title,draw(c,W,y0){
+    kp.forEach(([l,v],i)=>{const x=40+(i%3)*336,y=y0+Math.floor(i/3)*136;c.fillStyle='#fff';rr(c,x,y,320,120,22);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=2;c.stroke();
+      c.fillStyle='#68739b';c.font='600 24px '+FONT;c.fillText(l,x+22,y+40);c.fillStyle='#121835';c.font='800 46px '+FONT;c.fillText(n(v),x+22,y+94)});
+    let y=y0+300;
+    if(cols.length){
+      const mx=Math.max(1,...cols.map(k=>k[1]));
+      c.fillStyle='#121835';c.font='800 34px '+FONT;c.fillText('🎨 Eng ko‘p sotilgan ranglar',48,y+10);
+      c.fillStyle='#4f52d8';c.font='700 26px '+FONT;c.fillText('№1: '+(cols[0][0]||'rangsiz')+' — '+n(cols[0][1])+' dona',48,y+52);y+=60;
+      cols.forEach(([nm,q],i)=>{y+=64;c.fillStyle=swatchOf(nm);c.beginPath();c.arc(70,y-10,16,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=2;c.stroke();
+        c.fillStyle='#121835';c.font=(i?'700':'800')+' 28px '+FONT;c.fillText(fit(c,nm||'rangsiz',230),100,y);
+        c.fillStyle='#e3e7f5';rr(c,350,y-28,520,24,12);c.fill();c.fillStyle=i?'#10b5a4':'#6366f1';rr(c,350,y-28,Math.max(24,520*q/mx),24,12);c.fill();
+        c.fillStyle='#121835';c.font='800 30px '+FONT;c.textAlign='right';c.fillText(n(q),W-48,y);c.textAlign='left'});
+      y+=44;
+    }
+    c.fillStyle='#121835';c.font='800 34px '+FONT;c.fillText('🏆 Top '+top.length+' mahsulot',48,y+30);
+  }};
+  pre.caption='📊 '+title+'\n'+meta.period+' · '+meta.store+'\n\nSotildi: '+n(sd.sold)+' · Qaytarildi: '+n(sd.ret)+' · Sof: '+n(sd.net)+'\nKirim: '+n(sd.imp)+' · Ko‘chirildi: '+n(sd.trf)+' · Chiqarildi: '+n(sd.off)
+    +(cols.length?'\n\n🎨 Eng ko‘p sotilgan rang: '+(cols[0][0]||'rangsiz')+' — '+n(cols[0][1])+'\n'+cols.slice(0,6).map(k=>'• '+(k[0]||'rangsiz')+': '+n(k[1])).join('\n'):'')
+    +(top.length?'\n\n🏆 Top 3: '+top.slice(0,3).map(x=>x.n+' ('+n(x.s)+')').join(', '):'');
+  return topCard(a,top,'',pre);
 }
 function askOk(msg){return new Promise(ok=>{if(tg&&tg.showConfirm&&!demo)tg.showConfirm(msg,ok);else ok(demo||confirm(msg))})}
 async function shareReport(btn,which){
   const a=S.data[S.A];if(!a||btn.disabled)return;
   const top=sc(a).top.slice(0,10),mv=(sc(a).mv||[]).slice(0,10),old=btn.textContent;
-  if(!(await askOk(which==='top'||which==='mvtop'?'Hisobotni rasm qilib guruhga yuboraymi?':'Bu mahsulot hisobotini rasm qilib guruhga yuboraymi?')))return;
+  if(!(await askOk(which==='full'?'Butun hisobotni rasm qilib guruhga yuboraymi?':which==='top'||which==='mvtop'?'Hisobotni rasm qilib guruhga yuboraymi?':'Bu mahsulot hisobotini rasm qilib guruhga yuboraymi?')))return;
   btn.disabled=true;btn.textContent='Rasm tayyorlanmoqda…';
   try{
-    const card=which==='top'?await topCard(a,top):which==='mvtop'?await topCard(a,mv,'mv'):which[0]==='m'?await productCard(a,{...mv[+which.slice(1)],onlyT:true,s:0}):await productCard(a,top[+which]);
+    const card=which==='full'?await fullCard(a):which==='top'?await topCard(a,top):which==='mvtop'?await topCard(a,mv,'mv'):which[0]==='m'?await productCard(a,{...mv[+which.slice(1)],onlyT:true,s:0}):await productCard(a,top[+which]);
     if(demo){const im=imagePreview.querySelector('img');im.src=card.image;imagePreview.classList.add('show');btn.textContent=old;btn.disabled=false;return}
     btn.textContent='Yuborilmoqda…';
     const r=await fetch('/.netlify/functions/tg-send-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'send',image:card.image,caption:card.caption})});

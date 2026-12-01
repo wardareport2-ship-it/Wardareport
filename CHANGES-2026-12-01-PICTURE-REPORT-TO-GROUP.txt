@@ -29,3 +29,10 @@ The monthly/weekly/daily data now also loads store-to-store TRANSFERS from BILLZ
 IMPORTANT: DASH_CACHE_VERSION was changed, so the first time each month is opened it is rebuilt from BILLZ
 (slower once, ~1 extra BILLZ call per transfer). If BILLZ transfers fail, the card shows the reason instead of numbers.
 Files changed in this update: netlify/lib/telegram-report-core.cjs, tg/index.html.
+
+--- UPDATE: full report picture + most sold colours (day / week / month) ---
+Mini App, Kunlik / Haftalik / Oylik tabs (whichever you are in):
+  - New card "🎨 Eng ko'p sotilgan ranglar" right after Top 10 (top 8 colours, №1 highlighted).
+  - Button "📸 Butun hisobotni rasm qilib guruhga yuborish" at the top: sends ONE picture of the whole selected
+    report (totals, transfers, most sold colours, Top 10 with photos) + a text caption to the private group.
+Only tg/index.html changed in this update.
