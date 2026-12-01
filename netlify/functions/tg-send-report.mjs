@@ -30,7 +30,7 @@ async function proxyPhoto(rawUrl) {
   return json(200, { ok: true, dataUrl: `data:${type};base64,${buf.toString('base64')}` });
 }
 
-async function sendToGroup(imageDataUrl, caption) {
+async function sendToGroup(imageDataUrl, caption, asFile) {
   const m = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/.exec(String(imageDataUrl || ''));
   if (!m) return json(400, { ok: false, error: 'Rasm noto‘g‘ri formatda.' });
   const bytes = Buffer.from(m[2], 'base64');
@@ -41,12 +41,13 @@ async function sendToGroup(imageDataUrl, caption) {
   if (!chatId) return json(503, { ok: false, error: 'Guruh saqlanmagan. Stock Book → Reports → Access Management da guruhni ulang.' });
   const form = new FormData();
   form.append('chat_id', String(chatId));
-  form.append('photo', new Blob([bytes], { type: 'image/' + (m[1] === 'png' ? 'png' : 'jpeg') }), 'report.' + (m[1] === 'png' ? 'png' : 'jpg'));
+  // asFile: sendDocument keeps the full-resolution picture (sendPhoto would compress it).
+  form.append(asFile ? 'document' : 'photo', new Blob([bytes], { type: 'image/' + (m[1] === 'png' ? 'png' : 'jpeg') }), 'hisobot.' + (m[1] === 'png' ? 'png' : 'jpg'));
   const text = String(caption || '').trim().slice(0, 1000);
   if (text) form.append('caption', text); // plain text: no parse_mode, so names can never inject formatting
-  // The shared core helper blocks sendPhoto (Dashboard-only mode). This one explicit, login-protected
+  // The shared core helper blocks sendPhoto/sendDocument (Dashboard-only mode). This one explicit, login-protected
   // user action calls Telegram directly and sends nothing else.
-  const r = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(25000) });
+  const r = await fetch(`https://api.telegram.org/bot${token}/${asFile ? 'sendDocument' : 'sendPhoto'}`, { method: 'POST', body: form, signal: AbortSignal.timeout(25000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.ok) throw new Error('Telegram: ' + (j.description || r.status));
   return json(200, { ok: true });
@@ -60,7 +61,7 @@ export default async function tgSendReport(request) {
     if (!user) return json(401, { ok: false, error: 'Telegram imzosi tasdiqlanmadi. Dashboardni bot ichidan oching.' });
     if (!(await core.isAuthorizedUser(user.id))) return json(403, { ok: false, error: 'Sizga ruxsat berilmagan.' });
     if (body.action === 'img') return await proxyPhoto(body.url);
-    if (body.action === 'send') return await sendToGroup(body.image, body.caption);
+    if (body.action === 'send') return await sendToGroup(body.image, body.caption, body.asFile === true);
     return json(400, { ok: false, error: 'Unknown action' });
   } catch (e) {
     console.error('tg-send-report failed:', e && e.stack || e);

@@ -421,124 +421,112 @@ async function photoImg(url){
 function rr(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.arcTo(x+w,y,x+w,y+h,r);c.arcTo(x+w,y+h,x,y+h,r);c.arcTo(x,y+h,x,y,r);c.arcTo(x,y,x+w,y,r);c.closePath()}
 function fit(c,t,w){t=String(t);if(c.measureText(t).width<=w)return t;while(t.length>1&&c.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'}
 function wrap(c,t,w,max){const words=String(t).split(/\s+/),lines=[];let cur='';for(const x of words){const nx=cur?cur+' '+x:x;if(c.measureText(nx).width>w&&cur){lines.push(cur);cur=x}else cur=nx}if(cur)lines.push(cur);if(lines.length>max){lines.length=max;lines[max-1]=fit(c,lines[max-1]+'…',w)}return lines}
-function drawPhoto(c,im,x,y,w,h){
-  c.save();rr(c,x,y,w,h,26);c.clip();
+function drawPhoto(c,im,x,y,w,h,r){
+  r=r||14;c.save();rr(c,x,y,w,h,r);c.clip();
   if(im){const k=Math.max(w/im.width,h/im.height),dw=im.width*k,dh=im.height*k;c.drawImage(im,x+(w-dw)/2,y+(h-dh)/2,dw,dh)}
-  else{c.fillStyle='#e6e9f4';c.fillRect(x,y,w,h);c.fillStyle='#98a1c4';c.font='700 90px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('🛍',x+w/2,y+h/2);c.textAlign='left'}
-  c.restore();c.strokeStyle='#d7dcf0';c.lineWidth=2;rr(c,x,y,w,h,26);c.stroke();
+  else{c.fillStyle='#e6e9f4';c.fillRect(x,y,w,h);c.fillStyle='#98a1c4';c.font='700 '+Math.round(Math.min(w,h)*.38)+'px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('🛍',x+w/2,y+h/2);c.textAlign='left';c.textBaseline='alphabetic'}
+  c.restore();c.strokeStyle='#d7dcf0';c.lineWidth=1;rr(c,x,y,w,h,r);c.stroke();
 }
 const FONT='system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
 function periodTitle(a){const st=S.scope==='all'?'Barcha do‘konlar':(STORES.find(x=>x[0]===S.scope)||[])[1]||'';return {period:a.meta.label,store:st}}
-function paintFrame(c,W,H,title,sub){
-  c.fillStyle='#f3f5fc';c.fillRect(0,0,W,H);
-  const g=c.createLinearGradient(0,0,W,0);g.addColorStop(0,'#10b5a4');g.addColorStop(1,'#6366f1');
-  c.fillStyle=g;c.fillRect(0,0,W,12);
-  c.fillStyle='#121835';c.textBaseline='alphabetic';
-  return 52;
+/* All pictures are drawn in logical units and rendered at 2x, then sent to the group as a FILE (no Telegram compression). */
+const SCALE=2;
+function mk(w,h,title,sub){
+  const cv=document.createElement('canvas');cv.width=w*SCALE;cv.height=h*SCALE;const c=cv.getContext('2d');c.scale(SCALE,SCALE);
+  c.fillStyle='#f3f5fc';c.fillRect(0,0,w,h);const g=c.createLinearGradient(0,0,w,0);g.addColorStop(0,'#10b5a4');g.addColorStop(1,'#6366f1');c.fillStyle=g;c.fillRect(0,0,w,6);
+  c.textBaseline='alphabetic';c.fillStyle='#121835';c.font='800 28px '+FONT;c.fillText(fit(c,title,w-48),24,46);
+  c.fillStyle='#68739b';c.font='600 15px '+FONT;c.fillText(sub,24,70);
+  return {cv,c};
 }
-function footer(c,W,H,a){
+function foot(c,w,h,a){
   let t='';try{t=new Date(a.meta.built).toLocaleString('uz-UZ',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){}
-  c.fillStyle='#68739b';c.font='500 24px '+FONT;c.textAlign='left';c.fillText('Manba: BILLZ · '+t,48,H-34);
-  c.textAlign='right';c.fillText('Warda Stock Book',W-48,H-34);c.textAlign='left';
+  c.fillStyle='#68739b';c.font='500 12px '+FONT;c.textAlign='left';c.fillText('Manba: BILLZ · '+t,24,h-12);c.textAlign='right';c.fillText('Warda Stock Book',w-24,h-12);c.textAlign='left';
 }
+const outImg=(cv,cap)=>({image:cv.toDataURL('image/jpeg',.93),caption:String(cap).slice(0,1000)});
+function barRows(c,list,x,y,w,rh,col,hi){ // returns y after the rows
+  const mx=Math.max(1,...list.map(r=>r.q));
+  for(const r of list){
+    const cy=y+rh/2;c.fillStyle=r.c;c.beginPath();c.arc(x+10,cy,8,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=1;c.stroke();
+    c.fillStyle='#121835';c.font='700 14px '+FONT;c.fillText(fit(c,r.n,120),x+26,cy+5);
+    const bx=x+156,bw=w-156-56;c.fillStyle='#e3e7f5';rr(c,bx,cy-6,bw,12,6);c.fill();
+    c.fillStyle=r.n==='Boshqa ranglar'?'#b3b9cc':(hi&&r===list[0]?hi:col);rr(c,bx,cy-6,Math.max(12,bw*r.q/mx),12,6);c.fill();
+    c.fillStyle='#121835';c.font='800 15px '+FONT;c.textAlign='right';c.fillText(fmt(r.q),x+w,cy+5);c.textAlign='left';y+=rh;
+  }
+  return y;
+}
+const mkRows=(list,total,limit)=>{const l=(list||[]).filter(k=>k[1]>0).slice(0,limit),sum=l.reduce((t,k)=>t+k[1],0),rows=l.map(([n,q])=>({n:n||'Rangsiz',q,c:swatchOf(n)})),rest=Math.round((total||0)-sum);if(rest>0&&rows.length)rows.push({n:'Boshqa ranglar',q:rest,c:'#b3b9cc'});return rows};
+// Product cards in a grid (2 columns). mode 'mv' shows transfers as the main number.
+function prodGrid(c,list,ims,x0,y0,colW,rowH,gap,mode){
+  const lines=[];
+  list.forEach((it,i)=>{
+    const col=i%2,row=Math.floor(i/2),x=x0+col*(colW+12),y=y0+row*(rowH+gap);
+    c.fillStyle='#fff';rr(c,x,y,colW,rowH,14);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=1;c.stroke();
+    c.fillStyle='#98a1c4';c.font='800 15px '+FONT;c.textAlign='center';c.fillText(String(i+1),x+16,y+rowH/2+5);c.textAlign='left';
+    const ph=rowH-20;drawPhoto(c,ims[i],x+32,y+10,ph,ph,10);
+    const tx=x+32+ph+12,tw=colW-(tx-x)-92;
+    c.fillStyle='#121835';c.font='700 15px '+FONT;
+    const nl=wrap(c,it.n,tw,2);nl.forEach((l,k)=>c.fillText(l,tx,y+24+k*18));
+    const src=mode==='mv'?(it.t.c||[]):(it.c||[]),cols=src.filter(k=>k[1]>0).slice(0,4);
+    c.font='500 12px '+FONT;let cx=tx;const cy=y+rowH-14;
+    for(const [n,q] of cols){const t=(n||'rangsiz')+' '+fmt(q),tw2=c.measureText(t).width+22;if(cx+tw2>x+colW-86)break;c.fillStyle=swatchOf(n);c.beginPath();c.arc(cx+5,cy-4,5,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=1;c.stroke();c.fillStyle='#68739b';c.fillText(t,cx+14,cy);cx+=tw2}
+    const val=mode==='mv'?it.t.q:it.s;c.fillStyle='#121835';c.font='800 26px '+FONT;c.textAlign='right';c.fillText(fmt(val),x+colW-14,y+rowH/2+(mode!=='mv'&&it.t?0:9));
+    if(mode!=='mv'&&it.t){c.fillStyle='#4f52d8';c.font='700 11px '+FONT;c.fillText('🚚 '+fmt(it.t.q),x+colW-14,y+rowH/2+20)}c.textAlign='left';
+    lines.push((i+1)+'. '+it.n+' — '+fmt(val)+(cols.length?' ('+cols.map(k=>(k[0]||'rangsiz')+' '+fmt(k[1])).join(', ')+')':''));
+  });
+  return lines;
+}
+/* ---- 4:3 product card (sales + transfers by colour) ---- */
 async function productCard(a,x){
-  const W=1080,hasS=!x.onlyT,t=x.t&&x.t.q>0?x.t:null;
-  const colors=(x.c||[]).filter(k=>k[1]>0),sum=colors.reduce((q,k)=>q+k[1],0),rest=Math.max(0,Math.round((x.s||0)-sum));
-  const rows=colors.map(([n,q])=>({n:n||'Rangsiz',q,c:swatchOf(n)}));if(rest>0&&colors.length)rows.push({n:'Boshqa ranglar',q:rest,c:'#b3b9cc'});
-  const tc=t?t.c.filter(k=>k[1]>0):[],tsum=tc.reduce((q,k)=>q+k[1],0),trest=t?Math.max(0,Math.round(t.q-tsum)):0;
-  const trows=tc.map(([n,q])=>({n:n||'Rangsiz',q,c:swatchOf(n)}));if(trest>0&&tc.length)trows.push({n:'Boshqa ranglar',q:trest,c:'#b3b9cc'});
-  const flows=t?t.f:[];
-  const im=await photoImg(x.p),H=Math.max(900,700+(hasS?Math.max(1,rows.length)*86+70:0)+(t?trows.length*86+flows.length*56+210:0)+80);
-  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');
-  paintFrame(c,W,H);const meta=periodTitle(a);
-  c.font='800 46px '+FONT;c.fillStyle='#121835';let y=96;
-  for(const l of wrap(c,x.n,W-96,2)){c.fillText(l,48,y);y+=56}
-  c.font='600 28px '+FONT;c.fillStyle='#68739b';c.fillText(meta.period+' · '+meta.store,48,y+4);
-  const top=Math.max(y+40,200);drawPhoto(c,im,48,top,380,380);
-  const kx=470,big=hasS?x.s:t.q;c.fillStyle='#68739b';c.font='600 28px '+FONT;c.fillText(hasS?'Jami sotildi':'Jami ko‘chirildi',kx,top+50);
-  c.fillStyle='#121835';c.font='800 120px '+FONT;c.fillText(fmt(big),kx,top+170);const nw=c.measureText(fmt(big)).width;
-  c.font='600 30px '+FONT;c.fillStyle='#68739b';c.fillText('dona',kx+nw+14,top+170);
-  c.font='600 28px '+FONT;c.fillStyle='#68739b';let ky=top+240;
-  if(hasS){c.fillText('Ranglar: '+colors.length,kx,ky);ky+=44;if(x.rt){c.fillText('Qaytarildi: '+fmt(x.rt)+' dona',kx,ky);ky+=44}}
-  if(t&&hasS){c.fillStyle='#4f52d8';c.font='700 28px '+FONT;c.fillText('🚚 Ko‘chirildi: '+fmt(t.q)+' dona',kx,ky);ky+=44}
-  if(t&&(t.o||t.i)){c.fillStyle='#68739b';c.font='600 26px '+FONT;c.fillText('Yuborildi '+fmt(t.o||0)+' · Qabul qilindi '+fmt(t.i||0),kx,ky)}
-  let ry=top+380+56;
-  const section=(title,list,col)=>{
-    c.font='800 32px '+FONT;c.fillStyle='#121835';c.fillText(title,48,ry);ry+=24;
-    const mx=Math.max(1,...list.map(r=>r.q));
-    for(const r of list){
-      ry+=86;c.fillStyle=r.c;c.beginPath();c.arc(70,ry-12,18,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=2;c.stroke();
-      c.fillStyle='#121835';c.font='700 30px '+FONT;c.fillText(fit(c,r.n,230),104,ry-2);
-      const bx=350,bw=520;c.fillStyle='#e3e7f5';rr(c,bx,ry-30,bw,26,13);c.fill();
-      c.fillStyle=r.n==='Boshqa ranglar'?'#b3b9cc':col;rr(c,bx,ry-30,Math.max(26,bw*r.q/mx),26,13);c.fill();
-      c.fillStyle='#121835';c.font='800 32px '+FONT;c.textAlign='right';c.fillText(fmt(r.q),W-48,ry-2);c.textAlign='left';
-    }
-  };
-  if(hasS){
-    if(rows.length)section('Ranglar bo‘yicha sotuv',rows,'#10b5a4');
-    else{c.font='800 32px '+FONT;c.fillStyle='#121835';c.fillText('Ranglar bo‘yicha sotuv',48,ry);c.font='500 28px '+FONT;c.fillStyle='#68739b';c.fillText('Rang bo‘yicha ma’lumot yo‘q.',48,ry+50);ry+=60}
-    ry+=96;
-  }
-  if(t){
-    if(trows.length)section('🚚 Ko‘chirmalar — ranglar bo‘yicha',trows,'#6366f1');
-    else{c.font='800 32px '+FONT;c.fillStyle='#121835';c.fillText('🚚 Ko‘chirmalar',48,ry);ry+=24}
-    if(flows.length){ry+=64;c.font='800 28px '+FONT;c.fillStyle='#121835';c.fillText('Qayerdan → qayerga',48,ry);
-      for(const [f,to,q] of flows){ry+=52;c.font='600 28px '+FONT;c.fillStyle='#121835';c.fillText(fit(c,f+'  →  '+to,700),64,ry);c.font='800 30px '+FONT;c.textAlign='right';c.fillText(fmt(q),W-48,ry);c.textAlign='left'}}
-  }
-  footer(c,W,H,a);
+  const W=1000,H=750,hasS=!x.onlyT,t=x.t&&x.t.q>0?x.t:null,meta=periodTitle(a);
+  const rows=hasS?mkRows(x.c,x.s,t?5:8):[],trows=t?mkRows(t.c,t.q,hasS?4:8):[],flows=t?t.f.slice(0,hasS?3:5):[];
+  const im=await photoImg(x.p),{cv,c}=mk(W,H,x.n,meta.period+' · '+meta.store);
+  drawPhoto(c,im,24,96,300,300,18);
+  const big=hasS?x.s:t.q;c.fillStyle='#68739b';c.font='600 15px '+FONT;c.fillText(hasS?'Jami sotildi':'Jami ko‘chirildi',24,432);
+  c.fillStyle='#121835';c.font='800 64px '+FONT;c.fillText(fmt(big),24,494);const nw=c.measureText(fmt(big)).width;c.fillStyle='#68739b';c.font='600 18px '+FONT;c.fillText('dona',24+nw+10,494);
+  c.font='600 15px '+FONT;let ky=530;
+  if(hasS){c.fillText('Ranglar: '+(x.c||[]).filter(k=>k[1]>0).length,24,ky);ky+=24;if(x.rt){c.fillText('Qaytarildi: '+fmt(x.rt)+' dona',24,ky);ky+=24}}
+  if(t&&hasS){c.fillStyle='#4f52d8';c.font='700 15px '+FONT;c.fillText('🚚 Ko‘chirildi: '+fmt(t.q)+' dona',24,ky);ky+=24}
+  if(t&&(t.o||t.i)){c.fillStyle='#68739b';c.font='600 14px '+FONT;c.fillText('Yuborildi '+fmt(t.o||0)+' · Qabul '+fmt(t.i||0),24,ky)}
+  const rx=356,rw=620;let y=100;
+  const title=(txt,col)=>{c.fillStyle=col||'#121835';c.font='800 18px '+FONT;c.fillText(txt,rx,y+14);y+=26};
+  if(hasS){title('Ranglar bo‘yicha sotuv');if(rows.length)y=barRows(c,rows,rx,y,rw,36,'#10b5a4');else{c.fillStyle='#68739b';c.font='500 14px '+FONT;c.fillText('Rang bo‘yicha ma’lumot yo‘q.',rx,y+20);y+=34}y+=14}
+  if(t){title('🚚 Ko‘chirmalar — ranglar bo‘yicha');if(trows.length)y=barRows(c,trows,rx,y,rw,36,'#6366f1');
+    if(flows.length){y+=10;c.fillStyle='#121835';c.font='800 15px '+FONT;c.fillText('Qayerdan → qayerga',rx,y+12);y+=20;
+      for(const [f,to,q] of flows){c.font='600 14px '+FONT;c.fillStyle='#121835';c.fillText(fit(c,f+'  →  '+to,480),rx+10,y+16);c.font='800 15px '+FONT;c.textAlign='right';c.fillText(fmt(q),rx+rw,y+16);c.textAlign='left';y+=26}}}
+  foot(c,W,H,a);
   const cap='📊 '+x.n+'\n'+meta.period+' · '+meta.store+(hasS?'\nJami sotildi: '+fmt(x.s)+' dona'+(rows.length?'\n'+rows.map(r=>'• '+r.n+': '+fmt(r.q)).join('\n'):''):'')
     +(t?'\n\n🚚 Ko‘chirildi: '+fmt(t.q)+' dona'+(trows.length?'\n'+trows.map(r=>'• '+r.n+': '+fmt(r.q)).join('\n'):'')+(flows.length?'\n'+flows.map(f=>f[0]+' → '+f[1]+': '+fmt(f[2])).join('\n'):''):'');
-  return {image:cv.toDataURL('image/jpeg',.9),caption:cap.slice(0,1000)};
+  return outImg(cv,cap);
 }
-async function topCard(a,list,mode,pre){
-  pre=pre||{h:0};const W=1080,RH=148,H=230+pre.h+list.length*RH+90,ims=await Promise.all(list.map(x=>photoImg(x.p)));
-  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d');paintFrame(c,W,H);const meta=periodTitle(a);
-  c.fillStyle='#121835';c.font='800 50px '+FONT;c.fillText(pre.title||(mode==='mv'?'🚚 Ko‘chirmalar — Top '+list.length:'Top '+list.length+' mahsulot — sotuv'),48,100);
-  c.fillStyle='#68739b';c.font='600 28px '+FONT;c.fillText(meta.period+' · '+meta.store,48,148);
-  const lines=[];if(pre.draw)pre.draw(c,W,190);
-  list.forEach((x,i)=>{
-    const y=190+pre.h+i*RH;c.fillStyle='#fff';rr(c,32,y,W-64,RH-14,24);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=2;c.stroke();
-    c.fillStyle='#98a1c4';c.font='800 30px '+FONT;c.textAlign='center';c.fillText(String(i+1),68,y+78);c.textAlign='left';
-    drawPhoto(c,ims[i],100,y+10,114,114);
-    c.fillStyle='#121835';c.font='700 29px '+FONT;c.fillText(fit(c,x.n,600),236,y+50);
-    const src=mode==='mv'?(x.t.c||[]):(x.c||[]);const cols=src.filter(k=>k[1]>0).slice(0,5);
-    c.font='500 24px '+FONT;c.fillStyle='#68739b';
-    let cx=236;const cy=y+98;
-    for(const [n,q] of cols){const t=(n||'rangsiz')+' '+fmt(q),tw=c.measureText(t).width+44;if(cx+tw>W-210)break;c.fillStyle=swatchOf(n);c.beginPath();c.arc(cx+12,cy-8,9,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=1.5;c.stroke();c.fillStyle='#68739b';c.fillText(t,cx+28,cy);cx+=tw}
-    const val=mode==='mv'?x.t.q:x.s;c.fillStyle='#121835';c.font='800 44px '+FONT;c.textAlign='right';c.fillText(fmt(val),W-56,y+(mode!=='mv'&&x.t?66:80));
-    if(mode!=='mv'&&x.t){c.fillStyle='#4f52d8';c.font='700 24px '+FONT;c.fillText('🚚 ko‘chirildi '+fmt(x.t.q),W-56,y+102)}c.textAlign='left';
-    lines.push((i+1)+'. '+x.n+' — '+fmt(val)+(cols.length?' ('+cols.map(k=>(k[0]||'rangsiz')+' '+fmt(k[1])).join(', ')+')':''));
-  });
-  footer(c,W,H,a);
-  if(pre.caption)return {image:cv.toDataURL('image/jpeg',.88),caption:pre.caption.slice(0,1000)};
-  return {image:cv.toDataURL('image/jpeg',.88),caption:((mode==='mv'?'🚚 Ko‘chirmalar — Top ':'🏆 Top ')+list.length+' — '+meta.period+' · '+meta.store+'\n'+lines.join('\n')).slice(0,1000)};
+/* ---- 16:9 Top-10 (sold) / Top-10 transfers ---- */
+async function topCard(a,list,mode){
+  const W=1280,H=720,meta=periodTitle(a),ims=await Promise.all(list.map(x=>photoImg(x.p)));
+  const title=mode==='mv'?'🚚 Ko‘chirmalar — Top '+list.length:'🏆 Top '+list.length+' mahsulot — sotuv';
+  const {cv,c}=mk(W,H,title,meta.period+' · '+meta.store);
+  const lines=prodGrid(c,list,ims,24,92,614,112,10,mode);foot(c,W,H,a);
+  return outImg(cv,(mode==='mv'?'🚚 Ko‘chirmalar — Top ':'🏆 Top ')+list.length+' — '+meta.period+' · '+meta.store+'\n'+lines.join('\n'));
 }
+/* ---- 16:9 whole report ---- */
 const KIND_UZ={day:'Kunlik',week:'Haftalik',month:'Oylik'};
 async function fullCard(a){
-  const sd=sc(a),m=a.meta,meta=periodTitle(a),top=sd.top.slice(0,10),cols=(sd.colors||[]).filter(k=>k[1]>0).slice(0,8),n=v=>fmt(v||0);
+  const sd=sc(a),m=a.meta,meta=periodTitle(a),top=sd.top.slice(0,10),n=v=>fmt(v||0),W=1280,H=720;
+  const cols=(sd.colors||[]).filter(k=>k[1]>0).slice(0,7).map(([nm,q])=>({n:nm||'rangsiz',q,c:swatchOf(nm)}));
+  const title=(KIND_UZ[m.kind]||'')+' hisobot',ims=await Promise.all(top.map(x=>photoImg(x.p)));
+  const {cv,c}=mk(W,H,title,meta.period+' · '+meta.store);
   const kp=[['Sotildi',sd.sold],['Qaytarildi',sd.ret],['Sof savdo',sd.net],['Kirim',sd.imp],['Ko‘chirildi',sd.trf],['Chiqarildi',sd.off]];
-  const h=300+(cols.length?120+cols.length*64:0)+90;
-  const title=(KIND_UZ[m.kind]||'')+' hisobot';
-  const pre={h,title,draw(c,W,y0){
-    kp.forEach(([l,v],i)=>{const x=40+(i%3)*336,y=y0+Math.floor(i/3)*136;c.fillStyle='#fff';rr(c,x,y,320,120,22);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=2;c.stroke();
-      c.fillStyle='#68739b';c.font='600 24px '+FONT;c.fillText(l,x+22,y+40);c.fillStyle='#121835';c.font='800 46px '+FONT;c.fillText(n(v),x+22,y+94)});
-    let y=y0+300;
-    if(cols.length){
-      const mx=Math.max(1,...cols.map(k=>k[1]));
-      c.fillStyle='#121835';c.font='800 34px '+FONT;c.fillText('🎨 Eng ko‘p sotilgan ranglar',48,y+10);
-      c.fillStyle='#4f52d8';c.font='700 26px '+FONT;c.fillText('№1: '+(cols[0][0]||'rangsiz')+' — '+n(cols[0][1])+' dona',48,y+52);y+=60;
-      cols.forEach(([nm,q],i)=>{y+=64;c.fillStyle=swatchOf(nm);c.beginPath();c.arc(70,y-10,16,0,7);c.fill();c.strokeStyle='#d0d5e8';c.lineWidth=2;c.stroke();
-        c.fillStyle='#121835';c.font=(i?'700':'800')+' 28px '+FONT;c.fillText(fit(c,nm||'rangsiz',230),100,y);
-        c.fillStyle='#e3e7f5';rr(c,350,y-28,520,24,12);c.fill();c.fillStyle=i?'#10b5a4':'#6366f1';rr(c,350,y-28,Math.max(24,520*q/mx),24,12);c.fill();
-        c.fillStyle='#121835';c.font='800 30px '+FONT;c.textAlign='right';c.fillText(n(q),W-48,y);c.textAlign='left'});
-      y+=44;
-    }
-    c.fillStyle='#121835';c.font='800 34px '+FONT;c.fillText('🏆 Top '+top.length+' mahsulot',48,y+30);
-  }};
-  pre.caption='📊 '+title+'\n'+meta.period+' · '+meta.store+'\n\nSotildi: '+n(sd.sold)+' · Qaytarildi: '+n(sd.ret)+' · Sof: '+n(sd.net)+'\nKirim: '+n(sd.imp)+' · Ko‘chirildi: '+n(sd.trf)+' · Chiqarildi: '+n(sd.off)
-    +(cols.length?'\n\n🎨 Eng ko‘p sotilgan rang: '+(cols[0][0]||'rangsiz')+' — '+n(cols[0][1])+'\n'+cols.slice(0,6).map(k=>'• '+(k[0]||'rangsiz')+': '+n(k[1])).join('\n'):'')
+  kp.forEach(([l,v],i)=>{const x=24+(i%2)*206,y=92+Math.floor(i/2)*86;c.fillStyle='#fff';rr(c,x,y,194,76,14);c.fill();c.strokeStyle='#e0e5f5';c.lineWidth=1;c.stroke();
+    c.fillStyle='#68739b';c.font='600 13px '+FONT;c.fillText(l,x+14,y+26);c.fillStyle='#121835';c.font='800 28px '+FONT;c.fillText(n(v),x+14,y+58)});
+  let y=368;
+  if(cols.length){c.fillStyle='#121835';c.font='800 17px '+FONT;c.fillText('🎨 Eng ko‘p sotilgan ranglar',24,y);
+    c.fillStyle='#4f52d8';c.font='700 13px '+FONT;c.fillText('№1: '+cols[0].n+' — '+n(cols[0].q)+' dona',24,y+22);
+    barRows(c,cols,24,y+34,400,35,'#10b5a4','#6366f1')}
+  else{c.fillStyle='#68739b';c.font='500 14px '+FONT;c.fillText('Rang bo‘yicha ma’lumot yo‘q.',24,y+10)}
+  c.fillStyle='#121835';c.font='800 17px '+FONT;c.fillText('🏆 Top '+top.length+' mahsulot',444,96);
+  const lines=prodGrid(c,top,ims,444,106,400,104,8,'');foot(c,W,H,a);
+  const cap='📊 '+title+'\n'+meta.period+' · '+meta.store+'\n\nSotildi: '+n(sd.sold)+' · Qaytarildi: '+n(sd.ret)+' · Sof: '+n(sd.net)+'\nKirim: '+n(sd.imp)+' · Ko‘chirildi: '+n(sd.trf)+' · Chiqarildi: '+n(sd.off)
+    +(cols.length?'\n\n🎨 Eng ko‘p sotilgan rang: '+cols[0].n+' — '+n(cols[0].q)+'\n'+cols.slice(0,6).map(k=>'• '+k.n+': '+n(k.q)).join('\n'):'')
     +(top.length?'\n\n🏆 Top 3: '+top.slice(0,3).map(x=>x.n+' ('+n(x.s)+')').join(', '):'');
-  return topCard(a,top,'',pre);
+  return outImg(cv,cap);
 }
 function askOk(msg){return new Promise(ok=>{if(tg&&tg.showConfirm&&!demo)tg.showConfirm(msg,ok);else ok(demo||confirm(msg))})}
 async function shareReport(btn,which){
@@ -550,7 +538,7 @@ async function shareReport(btn,which){
     const card=which==='full'?await fullCard(a):which==='top'?await topCard(a,top):which==='mvtop'?await topCard(a,mv,'mv'):which[0]==='m'?await productCard(a,{...mv[+which.slice(1)],onlyT:true,s:0}):await productCard(a,top[+which]);
     if(demo){const im=imagePreview.querySelector('img');im.src=card.image;imagePreview.classList.add('show');btn.textContent=old;btn.disabled=false;return}
     btn.textContent='Yuborilmoqda…';
-    const r=await fetch('/.netlify/functions/tg-send-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'send',image:card.image,caption:card.caption})});
+    const r=await fetch('/.netlify/functions/tg-send-report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({initData:tg.initData,action:'send',asFile:true,image:card.image,caption:card.caption})});
     const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||('Xato '+r.status));
     btn.textContent='Yuborildi ✓';try{tg.HapticFeedback.notificationOccurred('success')}catch(e){}
   }catch(e){btn.textContent='Xatolik';try{tg&&tg.showAlert?tg.showAlert('Yuborilmadi: '+(e.message||e)):alert('Yuborilmadi: '+(e.message||e))}catch(_){}}

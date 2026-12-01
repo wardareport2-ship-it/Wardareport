@@ -36,3 +36,9 @@ Mini App, Kunlik / Haftalik / Oylik tabs (whichever you are in):
   - Button "📸 Butun hisobotni rasm qilib guruhga yuborish" at the top: sends ONE picture of the whole selected
     report (totals, transfers, most sold colours, Top 10 with photos) + a text caption to the private group.
 Only tg/index.html changed in this update.
+
+--- UPDATE: wide pictures, sent as files (full quality) ---
+  - Whole report, Top 10 and Transfers Top 10: 16:9, 2560x1440 (Top 10 as a 2x5 photo grid, colours + totals on the left).
+  - Single product card: 4:3, 2000x1500.
+  - Pictures are now sent to the group as a FILE (Telegram sendDocument), so Telegram does not compress them.
+Files changed: tg/index.html, netlify/functions/tg-send-report.mjs.
