@@ -363,7 +363,7 @@ async function sendDailyReport(options = {}) {
   const importPhotosAvailable = topImports.filter(x => picUrl(x.photo)).length;
   const importPhotoCount = await sendPhotoAlbum(token, target, topImports, 5);
 
-  // 3) Store reports. Off by default for the nightly push (4 stores x 10 photos = ~50 messages);
+  // 3) Store reports. Off by default for the nightly push (6 stores x 10 photos = ~70 messages);
   //    every store is one tap away in the /start menu. Set TELEGRAM_NIGHTLY_STORES=1 to push them too.
   if (String(process.env.TELEGRAM_NIGHTLY_STORES || '') === '1') {
     for (const st of d.stores) salesPhotoCount += await sendStoreView(token, target, d, date, st.store, imageFor);
@@ -378,7 +378,9 @@ const STORE_MENU = [
   { key: 'a', name: 'Amani' },
   { key: 'w', name: 'Warda' },
   { key: 'f', name: 'Afiya noor' },
-  { key: 'w2', name: 'Warda 2' }
+  { key: 'w2', name: 'Warda 2' },
+  { key: 'wb', name: 'Warda Boulevard' },
+  { key: 'ab', name: 'Amani Boulevard' }
 ];
 const normName = v => String(v || '').toLowerCase().replace(/[^a-z0-9а-яё]/g, '');
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
@@ -570,7 +572,7 @@ async function collectBillz(rangeFrom, rangeTo, opts = {}) {
   const shopsBody = await apiGet('/v1/shop', { page: 1, limit: 100, only_allowed: 'true' });
   const shops = Array.isArray(shopsBody.shops) ? shopsBody.shops : [];
   if (!shops.length) throw new Error('BILLZ returned no accessible shops.');
-  const canonical = ['Warda', 'Amani', 'Afiya noor', 'Warda 2'];
+  const canonical = ['Warda', 'Amani', 'Afiya noor', 'Warda 2', 'Warda Boulevard', 'Amani Boulevard'];
   const normalize = v => String(v || '').toLowerCase().replace(/[^a-z0-9а-яё]/g, '');
   const storeFor = id => { const s = shops.find(x => String(x.id) === String(id)); if (!s) return ''; const known = canonical.find(n => normalize(n) === normalize(s.name)); return known || String(s.name || 'Unknown store'); };
   const shopIds = shops.map(s => s.id).filter(Boolean);
@@ -746,7 +748,7 @@ function rangeForPeriod(period) {
 }
 const dayCount = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
 
-// Small cache so several taps (overall + 4 stores) fetch BILLZ only once. Needs stock_book_range_cache; skipped if missing.
+// Small cache so several taps (overall + 6 stores) fetch BILLZ only once. Needs stock_book_range_cache; skipped if missing.
 async function cacheGet(key) {
   try { const r = await supabaseRequest('stock_book_range_cache?key=eq.' + encodeURIComponent(key) + '&select=payload,updated_at'); return Array.isArray(r) && r[0] ? r[0] : null; } catch (_) { return null; }
 }

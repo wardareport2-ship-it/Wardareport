@@ -142,7 +142,7 @@ const demo=/[?&]demo\b/.test(location.search);
 const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Math.round(n).toLocaleString('en-US').replace(/,/g,'\u202f');
-const STORES=[['all','Hammasi'],['a','Amani'],['w','Warda'],['f','Afiya noor'],['w2','Warda 2']];
+const STORES=[['all','Hammasi'],['a','Amani'],['w','Warda'],['f','Afiya noor'],['w2','Warda 2'],['wb','Warda Boulevard'],['ab','Amani Boulevard']];
 const S={tab:'day',kind:'month',opts:[],wopts:[],dopts:[],defs:{},saved:{},A:'',B:'',data:{},scope:'all',mode:'total',metric:'s',status:'init',err:'',poll:0};
 if(tg){try{tg.ready();tg.expand();if(tg.colorScheme==='dark')document.documentElement.classList.add('dark');
   const hc=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();tg.setHeaderColor&&tg.setHeaderColor(tg.colorScheme==='dark'?'#0a0f24':'#eef1fa');tg.setBackgroundColor&&tg.setBackgroundColor(tg.colorScheme==='dark'?'#0a0f24':'#eef1fa');}catch(e){}}
@@ -567,13 +567,13 @@ function demoMonth(key,scale,seed){
   const to=day?date:wk?date:(key===today.slice(0,7)?today:key+'-'+String(full).padStart(2,'0')),from=day?date:wk?demoShiftDate(to,-6):key+'-01';
   const names=['Rubashka lolali','Ko‘ylak “Aliya”','Palto klassik','Jinsi shim slim','Sumka mini','Kofta triko','Yubka plisse','Kurtka bomber','Futbolka basic','Ko‘ylak gulli','Sharf ipak','Tufli klassik'];
   const cols=['qora','oq','binafsha','bordo','ko‘k','qizil','bej','kulrang'];
-  const shares={a:.34,w:.38,f:.1,w2:.18};
+  const shares={a:.24,w:.26,f:.08,w2:.12,wb:.16,ab:.14};
   const mk=(sh)=>{const tot=Math.round((day?320:wk?2100:8800)*scale*sh);const top=names.map((n,i)=>{const amount=Math.round(tot*(.12-.008*i)*(.8+rnd()*.4));const cc=cols.slice().sort(()=>rnd()-.5).slice(0,2+Math.floor(rnd()*3));let left=amount;return {n,s:amount,rt:Math.round(amount*.03),p:'',c:cc.map((c,j)=>{const q=j===cc.length-1?left:Math.round(left*(.4+rnd()*.3));left-=q;return [c,Math.max(1,q)]})}}).sort((x,y)=>y.s-x.s);
     const daily=(base)=>Array.from({length:full},(_,d)=>Math.max(0,Math.round(base/full*(1+.35*Math.sin(d/3.2+seed)+(rnd()-.5)*.5))));
     const imp=Math.round(tot*(.6+rnd()*.5));const colors=cols.map(c=>[c,Math.round(tot*(.04+rnd()*.14))]).sort((x,y)=>y[1]-x[1]);
     const revenue=tot*85000*(.9+rnd()*.2),payments={available:true,partial:false,cash:Math.round(revenue*.42),card:Math.round(revenue*.53),other:Math.round(revenue*.05),total:Math.round(revenue),methods:[{name:'Cash',bucket:'cash',amount:Math.round(revenue*.42)},{name:'Card',bucket:'card',amount:Math.round(revenue*.53)},{name:'Other',bucket:'other',amount:Math.round(revenue*.05)}]};
     return {sold:tot,ret:Math.round(tot*.04),net:Math.round(tot*.96),imp,off:Math.round(tot*.03),payments,colors,top,daily:{s:daily(tot),i:daily(imp)}}};
-  const st=[['a','Amani'],['w','Warda'],['f','Afiya noor'],['w2','Warda 2']].map(([k,n])=>({key:k,name:n,...mk(shares[k])}));
+  const st=[['a','Amani'],['w','Warda'],['f','Afiya noor'],['w2','Warda 2'],['wb','Warda Boulevard'],['ab','Amani Boulevard']].map(([k,n])=>({key:k,name:n,...mk(shares[k])}));
   const sum=f=>st.reduce((a,x)=>a+x[f],0),ser=f=>Array.from({length:full},(_,i)=>st.reduce((a,x)=>a+x.daily[f][i],0));
   const dd=d=>d.slice(8,10)+'.'+d.slice(5,7)+'.'+d.slice(0,4);
   const monthNames=['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
@@ -594,7 +594,7 @@ function demoApi(keys){
     const A=out[key].all,fl=[['Warda','Amani'],['Amani','Warda 2'],['Warda','Afiya noor']];
     A.top.forEach((x,j)=>{if(j%2===0){const cs=(x.c||[]).slice(0,3).map(([n,q])=>[n,Math.round(q/5)+1]);x.t={q:cs.reduce((a,k)=>a+k[1],0),c:cs,f:fl.slice(0,2).map((f,u)=>[f[0],f[1],Math.round(cs[0][1]/(u+1))])}}});
     A.mv=A.top.slice(0,12).map(x=>({n:x.n,p:'',t:x.t||{q:14,c:[['qora',9],['oq',5]],f:[['Warda','Amani',14]]}}));A.trf=A.mv.reduce((a,x)=>a+x.t.q,0);
-    out[key].stores.forEach(st=>{st.trf=Math.round(A.trf/4);st.mv=A.mv.slice(0,6)})});
+    out[key].stores.forEach(st=>{st.trf=Math.round(A.trf/6);st.mv=A.mv.slice(0,6)})});
   return new Promise(ok=>setTimeout(()=>ok({status:'ready',options:opts,weekOptions,dayOptions,defaults,months:out}),demo&&/[?&]slow\b/.test(location.search)?1200:180));
 }
 render();load(false);

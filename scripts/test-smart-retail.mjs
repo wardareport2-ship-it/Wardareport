@@ -12,7 +12,7 @@ assert(catalogStart >= 0 && catalogEnd > catalogStart, 'Catalog ledger index not
 
 const source = html.slice(smartStart, smartEnd) + '\n' + html.slice(catalogStart, catalogEnd);
 const harness = `
-const STORES = ['Warda','Amani','Afiya noor','Warda 2'];
+const STORES = ['Warda','Amani','Afiya noor','Warda 2','Warda Boulevard','Amani Boulevard'];
 const F = {store:'', slowDays:30};
 let moves = [], STK = {}, TREE = [];
 const today = () => '2026-11-20';
@@ -23,8 +23,8 @@ const analyticsColor = x => x.color || 'Missing color';
 const storeBillzPrices = (v,s) => v.billzPrices?.[s] || {};
 const billzMoney = v => Number(v)||0;
 ${source}
-const v1 = {k:'sku1|black|m',sku:'SKU1',name:'Fast Coat',color:'Black',size:'M',brand:'Test',loc:{'Warda':10,'Amani':1,'Afiya noor':0,'Warda 2':0},supply_price:100000,billzPrices:{'Warda':{supply:100000},'Amani':{supply:100000}}};
-const v2 = {k:'sku2|brown|l',sku:'SKU2',name:'Slow Coat',color:'Brown',size:'L',brand:'Test',loc:{'Warda':3,'Amani':0,'Afiya noor':0,'Warda 2':0},supply_price:50000,billzPrices:{'Warda':{supply:50000}}};
+const v1 = {k:'sku1|black|m',sku:'SKU1',name:'Fast Coat',color:'Black',size:'M',brand:'Test',loc:{'Warda':10,'Amani':1,'Afiya noor':0,'Warda 2':0,'Warda Boulevard':0,'Amani Boulevard':0},supply_price:100000,billzPrices:{'Warda':{supply:100000},'Amani':{supply:100000}}};
+const v2 = {k:'sku2|brown|l',sku:'SKU2',name:'Slow Coat',color:'Brown',size:'L',brand:'Test',loc:{'Warda':3,'Amani':0,'Afiya noor':0,'Warda 2':0,'Warda Boulevard':0,'Amani Boulevard':0},supply_price:50000,billzPrices:{'Warda':{supply:50000}}};
 STK[v1.k]=v1; STK[v2.k]=v2;
 TREE=[{k:'sku1',name:'Fast Coat',sku:'SKU1',vars:[v1]},{k:'sku2',name:'Slow Coat',sku:'SKU2',vars:[v2]}];
 moves=[
