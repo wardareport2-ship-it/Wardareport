@@ -1,0 +1,5 @@
+New branches Warda Boulevard and Amani Boulevard were already in STORES (index.html, tg/index.html, telegram-report-core).
+Data shows only if the BILLZ shop name matches. 1.9.1 makes the match tolerant of Boulevard / Bulvar / Bulvari / Бульвар.
+If a branch still shows no data: Stock Book > BILLZ > Sync, then read the log line "Shops: ... (not used: ...)".
+A BILLZ shop listed under "not used" has a name that does not match any branch; send that name.
+New branches only get numbers after a sync (imports, transfers, sales) from the start date.

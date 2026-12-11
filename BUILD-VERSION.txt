@@ -1,5 +1,4 @@
-Warda Stock Book 1.9.0 (29 Nov 2026)
-1.8.6: remaining stock = imports - sales even when sale and import carry different identifiers.
-1.8.9: DELETE ALL button no longer freezes (needs Firebase delete quota or Blaze plan).
-1.9.0: NEW "Clear all numbers" button (BILLZ > Advanced BILLZ tools): hides all old stock records with ONE write,
-       nothing deleted, works with the Firebase free-plan limit. "Undo" shows them again.
+Warda Stock Book 1.9.1 (Dec 2026)
+1.9.0: "Clear all numbers" button (hides old stock records, one write, Undo available).
+1.9.1: Boulevard branches: BILLZ shop names are matched tolerantly (Boulevard / Bulvar / Bulvari / Бульвар), in the app
+       (bzShops) and in the Telegram report core. "All four branches" label is now "All branches".
