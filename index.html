@@ -1092,20 +1092,25 @@ async function sendOverallReport(text,btn){
   const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||('Server error '+r.status));msg='Sent ✓'}
  catch(e){msg='Failed';alert('Report was not sent: '+(e&&e.message||e))}
  btn.textContent=msg;setTimeout(()=>{btn.textContent=old;btn.disabled=false},2200)}
-function periodReportFor(sku,from,to){
+let _prpP=null;
+function periodReportFor(sku,from,to,forGroup){
+ _prpP=null;
  if(!sku)return overallReportText(from,to);
  const q=sku.trim().toLowerCase(),P=TREE.filter(p=>!p.ph),exact=P.filter(p=>[p.sku,p.art,p.name].some(x=>String(x||'').trim().toLowerCase()===q)),
   part=exact.length?exact:P.filter(p=>[p.sku,p.art,p.name].some(x=>String(x||'').toLowerCase().includes(q)));
  if(!part.length)throw new Error('No product found for "'+sku+'".');
  if(part.length>1&&!exact.length)throw new Error('Several products match "'+sku+'": '+part.slice(0,5).map(p=>p.sku||p.name).join(', ')+'. Type the exact SKU.');
- return productReportText((exact.length?exact:part)[0],from,to)}
+ _prpP=(exact.length?exact:part)[0];
+ return productReportText(_prpP,from,to,forGroup)}
 function wirePeriodReport(){
  const F1=$('#prp-from'),T1=$('#prp-to'),out=$('#prp-out'),SK=$('#prp-sku');if(!F1)return;
  refreshRenderModel();$('#prp-skus').innerHTML=[...new Set(TREE.map(p=>p.sku||p.art).filter(Boolean))].sort().slice(0,2000).map(x=>'<option value="'+esc(x)+'">').join('');
  $$('#prCard [data-prp]').forEach(b=>b.onclick=()=>{const v=b.dataset.prp;if(v==='m'){F1.value=today().slice(0,8)+'01'}else F1.value=dayStr(+v-1);T1.value=today()});
  const ok=()=>{if(!F1.value||!T1.value){alert('Choose both dates.');return false}if(F1.value>T1.value){alert('"From" must not be after "To".');return false}return true};
- $('#prp-prev').onclick=()=>{if(!ok())return;refreshRenderModel();try{out.textContent=periodReportFor(SK.value,F1.value,T1.value);out.style.display='block'}catch(e){alert(e.message)}};
- $('#prp-send').onclick=e=>{if(!ok())return;refreshRenderModel();let t;try{t=periodReportFor(SK.value,F1.value,T1.value)}catch(err){alert(err.message);return}sendOverallReport(t,e.currentTarget)}}
+ $('#prp-prev').onclick=()=>{if(!ok())return;refreshRenderModel();try{out.textContent=periodReportFor(SK.value,F1.value,T1.value,false);out.style.display='block'}catch(e){alert(e.message)}};
+ $('#prp-send').onclick=e=>{if(!ok())return;refreshRenderModel();let t;try{t=periodReportFor(SK.value,F1.value,T1.value,true)}catch(err){alert(err.message);return}
+  const vs=_prpP?_prpP.vars:TREE.filter(x=>!x.ph).flatMap(x=>x.vars);if(!confirmSendOk(vs,_prpP?((_prpP.sku||_prpP.name)+' stock'):'Stock of some products'))return;
+  sendOverallReport(t,e.currentTarget)}}
 
 /* ---------- navigation ---------- */
 function go(v){view=v;pk='';if(v==='dash')dAnim=true;$$('#app>section').forEach(s=>{s.hidden=s.id!=='v-'+v;s.classList.remove('vin')});
@@ -1131,12 +1136,19 @@ const mvBtn=k=>`<button class="btn sm mv" data-k="${esc(k)}">Transfer</button>`;
 /* ---------- per-product sales report (sent to Telegram) ---------- */
 const REPORT_COLORS=[[/black|чер|qora|noir/,'Qora','⚫'],[/dark.?blue|navy|темно.?син|to.?q.?(siniy|ko)/,'To‘q siniy','🔵'],[/light.?blue|голуб|havo/,'Havorang','🔵'],[/blue|син|siniy|ko.k/,'Siniy','🔵'],[/white|бел|^oq$|oq /,'Oq','⚪'],[/beige|беж|^bej/,'Beji','🤎'],[/brown|коричн|korich|jigar/,'Korichniviy','🟤'],[/dark.?gr[ae]y|темно.?сер/,'To‘q kulrang','🩶'],[/gr[ae]y|сер|kulrang/,'Kulrang','🩶'],[/burgundy|бордо|bordo/,'Bordo','🟥'],[/red|красн|qizil/,'Qizil','🔴'],[/green|зел|yashil/,'Yashil','🟢'],[/khaki|хаки|xaki/,'Xaki','🟢'],[/pink|роз|pushti/,'Pushti','🩷'],[/purple|фиолет|binafsha|lilac|лил/,'Binafsha','🟣'],[/yellow|желт|жёлт|sariq/,'Sariq','🟡'],[/orange|оранж/,'Apelsin','🟠'],[/cream|крем|молоч|ivory|айвори|ayvori/,'Krem','🤍']];
 const reportColor=c=>{const t=String(c||'').toLowerCase().replace(/ё/g,'е').trim();if(!t)return['Rangsiz','▫️'];for(const[re,n,e]of REPORT_COLORS)if(re.test(t))return[n,e];return[String(c).trim(),'▫️']};
+/* Send guard: per-branch stock in Stock Book must equal BILLZ stock. Returns [] if equal, a list of problems otherwise. */
+function stockDiffs(vs){
+ if(!vs.some(v=>v.billzLoc&&Object.keys(v.billzLoc).length))return['BILLZ stock is not loaded - run BILLZ sync first'];
+ const out=[];for(const z of STORES){const b=vs.reduce((a,v)=>a+((v.billzLoc||{})[z]||0),0),sb=vs.reduce((a,v)=>a+(v.loc[z]||0),0);if(b!==sb)out.push(z+': BILLZ '+b+' / Stock Book '+sb)}return out}
+function confirmSendOk(vs,what){
+ const d=stockDiffs(vs);if(!d.length)return true;
+ return confirm('STOP - '+what+' does not match BILLZ:\n\n'+d.slice(0,8).join('\n')+'\n\nRun BILLZ sync (and accept open transfers in BILLZ), then check again.\n\nPress Cancel to stop. Press OK only if you still want to send it to the group.')}
 /* Variants of one product built only from movements dated inside [from,to] (stock itself stays current). */
 function periodVars(p,from,to){
  const mv=live().filter(x=>{const d=String(x.date||'').slice(0,10);return d&&(!from||d>=from)&&(!to||d<=to)});
  const al=_vkAlias,orph=_lastOrphans;
  try{const q=tree(stockOf(mv)).find(t=>t.k===p.k);return q?q.vars:[]}finally{_vkAlias=al;_lastOrphans=orph}}
-function productReportText(p,from,to){
+function productReportText(p,from,to,forGroup){
  refreshRenderModel();
  const ranged=!!(from||to),pv=ranged?periodVars(p,from,to):p.vars,vs=p.vars,sum=(f)=>pv.reduce((a,v)=>a+f(v),0),soldOf=v=>Object.values(v.outBy||{}).reduce((a,b)=>a+b,0);
  const stores=STORES.filter(z=>pv.some(v=>(v.outBy&&v.outBy[z]!==undefined)||(v.inBy&&v.inBy[z]))||vs.some(v=>(v.loc[z]||0)>0));
@@ -1164,8 +1176,11 @@ function productReportText(p,from,to){
  if(vs.some(v=>v.billzLoc&&Object.keys(v.billzLoc).length)){
   const bzBy={},sbBy={};for(const z of STORES){bzBy[z]=vs.reduce((a,v)=>a+((v.billzLoc||{})[z]||0),0);sbBy[z]=vs.reduce((a,v)=>a+(v.loc[z]||0),0)}
   const bzTot=STORES.reduce((a,z)=>a+bzBy[z],0),diffs=STORES.filter(z=>bzBy[z]!==sbBy[z]);
-  L.push('','🧾 BILLZ bilan solishtirish:','- BILLZ qoldiq: '+bzTot+' dona','- Stock Book qoldiq: '+qoldiq+' dona');
-  if(diffs.length){for(const z of diffs)L.push('- ⚠️ '+z+': BILLZ '+bzBy[z]+' / Stock Book '+sbBy[z]+' (farq '+(sbBy[z]-bzBy[z])+')')}else L.push('- ✅ Hamma do‘konda mos keladi')}
+  /* Group message stays clean: only a total mismatch is mentioned there. Per-store differences are for the on-screen preview. */
+  if(!forGroup){
+   L.push('','🧾 BILLZ bilan solishtirish (faqat ko‘rish uchun):','- BILLZ qoldiq: '+bzTot+' dona','- Stock Book qoldiq: '+qoldiq+' dona');
+   if(diffs.length){for(const z of diffs)L.push('- ⚠️ '+z+': BILLZ '+bzBy[z]+' / Stock Book '+sbBy[z]+' (farq '+(sbBy[z]-bzBy[z])+')');if(bzTot===qoldiq)L.push('ℹ️ Umumiy son mos; farq do‘konlar orasida (ko‘chirish yozilmagan bo‘lishi mumkin).')}else L.push('- ✅ Hamma do‘konda mos keladi')}
+  else if(bzTot!==qoldiq)L.push('','🧾 BILLZ qoldiq: '+bzTot+' dona (Stock Book: '+qoldiq+')')}
  return L.join('\n')}
 /* Small dialog: choose the period for ONE product report (empty = all time). Resolves {from,to} or null. */
 function askReportPeriod(p){return new Promise(res=>{
@@ -1179,10 +1194,11 @@ function askReportPeriod(p){return new Promise(res=>{
 async function sendProductReport(k,btn){
  const p=TREE.find(x=>x.k===k);if(!p)return;const old=btn?btn.textContent:'';
  const per=await askReportPeriod(p);if(!per)return;
+ refreshRenderModel();if(!confirmSendOk(p.vars,(p.sku||p.name||'This product')+' stock'))return;
  if(btn){btn.disabled=true;btn.textContent='Sending…'}
  let msg='';
  try{const u=auth.currentUser;if(!u)throw new Error('Please sign in again.');
-  const r=await fetch('/.netlify/functions/product-report',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify({text:productReportText(p,per.from,per.to),model:String(p.sku||p.art||p.name||'')})});
+  const r=await fetch('/.netlify/functions/product-report',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify({text:productReportText(p,per.from,per.to,true),model:String(p.sku||p.art||p.name||'')})});
   const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||('Server error '+r.status));msg='Sent ✓'}
  catch(e){msg='Failed';alert('Report was not sent: '+(e&&e.message||e))}
  if(btn){btn.textContent=msg;setTimeout(()=>{btn.textContent=old;btn.disabled=false},2200)}}

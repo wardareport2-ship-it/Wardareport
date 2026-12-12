@@ -20,3 +20,5 @@ New branches only get numbers after a sync (imports, transfers, sales) from the 
 
 1.9.2 (part 4): Reports > 'Period report to group': overall imports/sales/returns per branch + top 10 products for chosen dates; Preview and Send.
 1.9.2 (part 5): Period report card has a Product (SKU/name) field: one product or all products for the chosen dates.
+1.9.2 (part 6): BILLZ per-store comparison shown only in Preview; group message mentions BILLZ stock only if the TOTAL differs.
+1.9.2 (part 7): Send guard - before sending a product/period report, stock per branch is compared with BILLZ; on any difference a STOP dialog appears (Cancel stops the send).
