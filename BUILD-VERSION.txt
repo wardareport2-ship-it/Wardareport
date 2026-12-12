@@ -1,4 +1,5 @@
-Warda Stock Book 1.9.1 (Dec 2026)
+Warda Stock Book 1.9.2 (Dec 2026)
 1.9.0: "Clear all numbers" button (hides old stock records, one write, Undo available).
 1.9.1: Boulevard branches: BILLZ shop names are matched tolerantly (Boulevard / Bulvar / Bulvari / Бульвар), in the app
        (bzShops) and in the Telegram report core. "All four branches" label is now "All branches".
+1.9.2: BILLZ shop names "Warda bul." / "Amani bul." now match the Boulevard branches.

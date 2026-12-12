@@ -1069,6 +1069,44 @@ function renderSmartIntelligence(){
  $('#intel-count-upload').onchange=async e=>{const file=e.target.files&&e.target.files[0];e.target.value='';if(!file)return;try{if(typeof XLSX==='undefined')throw new Error('Excel library is not available. Refresh the page and try again.');const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});let header=null,body=[];for(const name of wb.SheetNames){const rows=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:''});for(let i=0;i<Math.min(20,rows.length);i++){const norm=rows[i].map(x=>String(x||'').toLowerCase().replace(/[^a-zа-яё0-9]/gi,''));const hasPhysical=norm.some(x=>['physicalcount','countedqty','actualcount','actualquantity','physicalquantity'].includes(x));if(hasPhysical&&norm.some(x=>['barcode','sku','article','art'].includes(x))){header=norm;body=rows.slice(i+1);break}}if(header)break}if(!header)throw new Error('The sheet needs SKU, Article or Barcode, Store and Physical count columns. Use the Download count sheet template.');const col=(names)=>header.findIndex(x=>names.includes(x)),iSku=col(['sku']),iArt=col(['article','art']),iBc=col(['barcode']),iColor=col(['color','colour']),iSize=col(['size']),iStore=col(['store','shop','branch']),iCount=col(['physicalcount','countedqty','actualcount','actualquantity','physicalquantity']);if(iCount<0||[iSku,iArt,iBc].every(x=>x<0))throw new Error('Required identification or physical count column is missing.');const normStore=value=>STORES.find(z=>sn(z)===sn(value))||'';const barcodeIndex=new Map(),skuIndex=new Map();for(const v of Object.values(STK)){if(v.bc){const k=String(v.bc).trim();if(!barcodeIndex.has(k))barcodeIndex.set(k,[]);barcodeIndex.get(k).push(v)}for(const id of [v.sku,v.art].filter(Boolean)){const k=String(id).trim().toLowerCase();if(!skuIndex.has(k))skuIndex.set(k,[]);if(!skuIndex.get(k).includes(v))skuIndex.get(k).push(v)}}const rows=[],unmatched=[];let checked=0;for(const r of body){const get=i=>i<0?'':String(r[i]??'').trim(),sku=get(iSku),art=get(iArt),bc=get(iBc),color=get(iColor),size=get(iSize),store=normStore(get(iStore)||d.store),raw=get(iCount);if(!sku&&!art&&!bc&&!raw)continue;checked++;if(!store){unmatched.push({row:r,reason:'Unknown or missing store'});continue}let identity=null;if(bc){const hits=barcodeIndex.get(bc)||[];if(hits.length===1)identity=hits[0];else if(hits.length>1){unmatched.push({sku,art,bc,color,size,store,reason:'Barcode matches multiple variants'});continue}}const keyObj={sku:sku||art||bc,color,size},key=vk(keyObj);let variant=identity||STK[key];if(!variant&&(sku||art)){const candidates=skuIndex.get(String(sku||art).trim().toLowerCase())||[];const norm=x=>sn(String(x||''));const hits=candidates.filter(v=>(!color||norm(v.color)===norm(color))&&(!size||norm(v.size)===norm(size)));if(hits.length===1)variant=hits[0]}if(!raw){unmatched.push({sku,art,bc,color,size,store,reason:'Physical count is blank'});continue}const physical=Number(String(raw).replace(/[\s\u00a0]/g,'').replace(',','.'));if(!variant||!Number.isFinite(physical)||physical<0){unmatched.push({sku,art,bc,color,size,store,physical:raw,reason:!variant?'Variant not matched':'Invalid physical quantity'});continue}const system=Math.max(0,Number(variant.loc?.[store])||0),delta=Math.round(physical)-system;if(delta!==0)rows.push({name:variant.name||sku||art||bc,sku:variant.sku||sku||'',color:variant.color||color||'',size:variant.size||size||'',store,system,physical:Math.round(physical),delta})}rows.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));const result={file:file.name,rows,unmatched,checked,shortage:rows.filter(x=>x.delta<0).reduce((n,x)=>n-x.delta,0),surplus:rows.filter(x=>x.delta>0).reduce((n,x)=>n+x.delta,0)};intelCountResult=result;$('#intel-count-results').innerHTML=renderIntelCountResult(result);const exp=$('#intel-count-export');if(exp)exp.onclick=async()=>{const data=[['Product','SKU','Color','Size','Store','System quantity','Physical count','Difference'],...result.rows.map(x=>[x.name,x.sku,x.color,x.size,x.store,x.system,x.physical,x.delta])],unmatched=[['SKU / Article','Barcode','Color','Size','Store','Reason'],...result.unmatched.map(x=>[x.sku||x.art||'',x.bc||'',x.color||'',x.size||'',x.store||'',x.reason||'Not matched'])];await xBook('stock-count-discrepancies-'+today()+'.xlsx',[['Discrepancies',data],['Unmatched rows',unmatched]])};}catch(err){$('#intel-count-results').innerHTML='<p class="bad">Could not compare count sheet: '+esc(err.message||err)+'</p>'}};
 }
 
+/* ---------- overall report for a chosen period (sent to Telegram group) ---------- */
+function overallReportText(from,to){
+ const mv=live().filter(x=>{const d=String(x.date||'').slice(0,10);return d&&d>=from&&d<=to&&!x.ns}),by={},prod=new Map();
+ const st=z=>by[z]||(by[z]={imp:0,sold:0,ret:0});
+ for(const x of mv){const q=+x.qty||0;
+  if(x.type==='in'){st(canonStore(x.to)||'Main').imp+=q}
+  else if(x.type==='out'){const z=canonStore(x.from)||'?',o=st(z);if(q<0||x.ret)o.ret+=Math.abs(q);else o.sold+=q;
+   const k=String(x.sku||x.art||x.name||'?').toUpperCase(),p=prod.get(k)||prod.set(k,{k,net:0}).get(k);p.net+=q}}
+ const names=[...STORES,...Object.keys(by).filter(z=>!STORES.includes(z))].filter(z=>by[z]);
+ const T=names.reduce((a,z)=>({imp:a.imp+by[z].imp,sold:a.sold+by[z].sold,ret:a.ret+by[z].ret}),{imp:0,sold:0,ret:0});
+ const f=d=>d.split('-').reverse().join('.');
+ const L=['📊 UMUMIY HISOBOT','📅 '+f(from)+' – '+f(to),'','📦 Jami kirim: '+T.imp+' dona','🛍 Jami sotuv: '+T.sold+' dona','↩️ Qaytarilgan: '+T.ret+' dona','📈 Sof sotuv: '+(T.sold-T.ret)+' dona','','🏬 Do‘konlar bo‘yicha:'];
+ for(const z of names){const o=by[z];L.push('- '+z+': kirim '+o.imp+' · sotuv '+o.sold+(o.ret?' · qaytgan '+o.ret:''))}
+ const top=[...prod.values()].filter(p=>p.net>0).sort((a,b)=>b.net-a.net).slice(0,10);
+ if(top.length){L.push('','🏆 Eng ko‘p sotilgan mahsulotlar:');top.forEach((p,i)=>L.push((i+1)+'. '+p.k+' — '+p.net+' dona'))}
+ return L.join('\n').slice(0,3900)}
+async function sendOverallReport(text,btn){
+ const old=btn.textContent;btn.disabled=true;btn.textContent='Sending…';let msg='';
+ try{const u=auth.currentUser;if(!u)throw new Error('Please sign in again.');
+  const r=await fetch('/.netlify/functions/product-report',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify({text,model:'overall'})});
+  const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||('Server error '+r.status));msg='Sent ✓'}
+ catch(e){msg='Failed';alert('Report was not sent: '+(e&&e.message||e))}
+ btn.textContent=msg;setTimeout(()=>{btn.textContent=old;btn.disabled=false},2200)}
+function periodReportFor(sku,from,to){
+ if(!sku)return overallReportText(from,to);
+ const q=sku.trim().toLowerCase(),P=TREE.filter(p=>!p.ph),exact=P.filter(p=>[p.sku,p.art,p.name].some(x=>String(x||'').trim().toLowerCase()===q)),
+  part=exact.length?exact:P.filter(p=>[p.sku,p.art,p.name].some(x=>String(x||'').toLowerCase().includes(q)));
+ if(!part.length)throw new Error('No product found for "'+sku+'".');
+ if(part.length>1&&!exact.length)throw new Error('Several products match "'+sku+'": '+part.slice(0,5).map(p=>p.sku||p.name).join(', ')+'. Type the exact SKU.');
+ return productReportText((exact.length?exact:part)[0],from,to)}
+function wirePeriodReport(){
+ const F1=$('#prp-from'),T1=$('#prp-to'),out=$('#prp-out'),SK=$('#prp-sku');if(!F1)return;
+ refreshRenderModel();$('#prp-skus').innerHTML=[...new Set(TREE.map(p=>p.sku||p.art).filter(Boolean))].sort().slice(0,2000).map(x=>'<option value="'+esc(x)+'">').join('');
+ $$('#prCard [data-prp]').forEach(b=>b.onclick=()=>{const v=b.dataset.prp;if(v==='m'){F1.value=today().slice(0,8)+'01'}else F1.value=dayStr(+v-1);T1.value=today()});
+ const ok=()=>{if(!F1.value||!T1.value){alert('Choose both dates.');return false}if(F1.value>T1.value){alert('"From" must not be after "To".');return false}return true};
+ $('#prp-prev').onclick=()=>{if(!ok())return;refreshRenderModel();try{out.textContent=periodReportFor(SK.value,F1.value,T1.value);out.style.display='block'}catch(e){alert(e.message)}};
+ $('#prp-send').onclick=e=>{if(!ok())return;refreshRenderModel();let t;try{t=periodReportFor(SK.value,F1.value,T1.value)}catch(err){alert(err.message);return}sendOverallReport(t,e.currentTarget)}}
+
 /* ---------- navigation ---------- */
 function go(v){view=v;pk='';if(v==='dash')dAnim=true;$$('#app>section').forEach(s=>{s.hidden=s.id!=='v-'+v;s.classList.remove('vin')});
  const n=v==='ntr'?(tmode==='out'?'out':'tr'):v==='nso'?'out':v==='nim'?'im':v==='nrm'?'rm':v;$$('.nb[data-n]').forEach(b=>b.classList.toggle('on',b.dataset.n===n));
@@ -1093,17 +1131,24 @@ const mvBtn=k=>`<button class="btn sm mv" data-k="${esc(k)}">Transfer</button>`;
 /* ---------- per-product sales report (sent to Telegram) ---------- */
 const REPORT_COLORS=[[/black|чер|qora|noir/,'Qora','⚫'],[/dark.?blue|navy|темно.?син|to.?q.?(siniy|ko)/,'To‘q siniy','🔵'],[/light.?blue|голуб|havo/,'Havorang','🔵'],[/blue|син|siniy|ko.k/,'Siniy','🔵'],[/white|бел|^oq$|oq /,'Oq','⚪'],[/beige|беж|^bej/,'Beji','🤎'],[/brown|коричн|korich|jigar/,'Korichniviy','🟤'],[/dark.?gr[ae]y|темно.?сер/,'To‘q kulrang','🩶'],[/gr[ae]y|сер|kulrang/,'Kulrang','🩶'],[/burgundy|бордо|bordo/,'Bordo','🟥'],[/red|красн|qizil/,'Qizil','🔴'],[/green|зел|yashil/,'Yashil','🟢'],[/khaki|хаки|xaki/,'Xaki','🟢'],[/pink|роз|pushti/,'Pushti','🩷'],[/purple|фиолет|binafsha|lilac|лил/,'Binafsha','🟣'],[/yellow|желт|жёлт|sariq/,'Sariq','🟡'],[/orange|оранж/,'Apelsin','🟠'],[/cream|крем|молоч|ivory|айвори|ayvori/,'Krem','🤍']];
 const reportColor=c=>{const t=String(c||'').toLowerCase().replace(/ё/g,'е').trim();if(!t)return['Rangsiz','▫️'];for(const[re,n,e]of REPORT_COLORS)if(re.test(t))return[n,e];return[String(c).trim(),'▫️']};
-function productReportText(p){
+/* Variants of one product built only from movements dated inside [from,to] (stock itself stays current). */
+function periodVars(p,from,to){
+ const mv=live().filter(x=>{const d=String(x.date||'').slice(0,10);return d&&(!from||d>=from)&&(!to||d<=to)});
+ const al=_vkAlias,orph=_lastOrphans;
+ try{const q=tree(stockOf(mv)).find(t=>t.k===p.k);return q?q.vars:[]}finally{_vkAlias=al;_lastOrphans=orph}}
+function productReportText(p,from,to){
  refreshRenderModel();
- const vs=p.vars,sum=(f)=>vs.reduce((a,v)=>a+f(v),0),soldOf=v=>Object.values(v.outBy||{}).reduce((a,b)=>a+b,0);
- const stores=STORES.filter(z=>vs.some(v=>(v.outBy&&v.outBy[z]!==undefined)||(v.inBy&&v.inBy[z])||(v.loc[z]||0)>0));
- const groups=new Map();
- for(const v of vs){const [n,e]=reportColor(v.color),g=groups.get(n)||groups.set(n,{n,e,imp:0,by:{},sold:0}).get(n);g.imp+=v.inQ||0;for(const z of stores){g.by[z]=(g.by[z]||0)+((v.outBy&&v.outBy[z])||0)}g.sold+=soldOf(v)}
+ const ranged=!!(from||to),pv=ranged?periodVars(p,from,to):p.vars,vs=p.vars,sum=(f)=>pv.reduce((a,v)=>a+f(v),0),soldOf=v=>Object.values(v.outBy||{}).reduce((a,b)=>a+b,0);
+ const stores=STORES.filter(z=>pv.some(v=>(v.outBy&&v.outBy[z]!==undefined)||(v.inBy&&v.inBy[z]))||vs.some(v=>(v.loc[z]||0)>0));
+ const groups=new Map(),grp=v=>{const [n,e]=reportColor(v.color);return groups.get(n)||groups.set(n,{n,e,imp:0,by:{},sold:0}).get(n)};
+ for(const v of vs)grp(v);
+ for(const v of pv){const g=grp(v);g.imp+=v.inQ||0;for(const z of stores){g.by[z]=(g.by[z]||0)+((v.outBy&&v.outBy[z])||0)}g.sold+=soldOf(v)}
  const G=[...groups.values()].sort((a,b)=>b.sold-a.sold||b.imp-a.imp);
- const kirim=sum(v=>v.inQ||0),sotuv=sum(soldOf),qoldiq=sum(v=>STORES.reduce((a,z)=>a+(v.loc[z]||0),0));
+ const kirim=sum(v=>v.inQ||0),sotuv=sum(soldOf),qoldiq=vs.reduce((a,v)=>a+STORES.reduce((b,z)=>b+(v.loc[z]||0),0),0);
  const pct=kirim>0?(sotuv/kirim*100).toFixed(1).replace('.',','):'0';
  const model=String(p.sku||p.art||p.name||'Mahsulot').toUpperCase();
- const L=['📊 '+model+' MODELI — SOTUV HISOBOTI','','Umumiy ko‘rsatkichlar:','','- 📦 Jami kirim: '+kirim+' dona','- 🛍 Jami sotuv: '+sotuv+' dona','- 📊 Qoldiq: '+qoldiq+' dona','- Sotilish darajasi: '+pct+'%','','Ranglar bo‘yicha sotuv:',''];
+ const fmtD=d=>d?String(d).split('-').reverse().join('.'):'';
+ const L=['📊 '+model+' MODELI — SOTUV HISOBOTI',...(ranged?['📅 Davr: '+(from?fmtD(from):'boshidan')+' – '+(to?fmtD(to):fmtD(today()))]:[]),'','Umumiy ko‘rsatkichlar:','','- 📦 Jami kirim: '+kirim+' dona','- 🛍 Jami sotuv: '+sotuv+' dona','- 📊 Qoldiq: '+qoldiq+' dona','- Sotilish darajasi: '+pct+'%','','Ranglar bo‘yicha sotuv:',''];
  for(const g of G){L.push(g.e+' '+g.n,'','- Kirim: '+g.imp+' dona');
   if(g.sold>0){for(const z of stores)L.push('- '+z+': '+(g.by[z]||0));L.push('- Jami sotuv: '+g.sold+' dona')}else L.push('- Sotuv: 0 dona','- Sotilmagan');
   L.push('')}
@@ -1112,16 +1157,32 @@ function productReportText(p){
  if(tops.length){const nm=tops.map(g=>g.n);L.push('- Eng ko‘p sotilgan '+(nm.length>1?'ranglar: '+nm.slice(0,-1).join(', ')+' va '+nm[nm.length-1]+' — har biri '+top+' donadan.':'rang: '+nm[0]+' — '+top+' dona.'))}else L.push('- Hali sotuv bo‘lmagan.');
  rest.forEach(g=>L.push('- '+g.n+' rangidan '+g.sold+' dona sotilgan.'));
  none.forEach(g=>L.push('- '+g.n+' rangidan hali sotuv bo‘lmagan.'));
- const sk=String(p.sku||p.art||'').toLowerCase(),orph=sk?_lastOrphans.filter(x=>String(x.sku||x.art||'').toLowerCase()===sk&&x.type==='out').reduce((a,x)=>a+(+x.qty||0),0):0;
+ const sk=String(p.sku||p.art||'').toLowerCase(),orph=sk?_lastOrphans.filter(x=>String(x.sku||x.art||'').toLowerCase()===sk&&x.type==='out'&&(!ranged||((!from||String(x.date||'').slice(0,10)>=from)&&(!to||String(x.date||'').slice(0,10)<=to)))).reduce((a,x)=>a+(+x.qty||0),0):0;
  if(orph>0)L.push('- ⚠️ Rangi/o‘lchami aniqlanmagan sotuv: '+orph+' dona (yuqoridagi jadvalga kirmagan).');
  L.push('- Jami '+qoldiq+' dona mahsulot qoldiq');
+ /* Stock check against BILLZ's own stock (from the last catalog sync) */
+ if(vs.some(v=>v.billzLoc&&Object.keys(v.billzLoc).length)){
+  const bzBy={},sbBy={};for(const z of STORES){bzBy[z]=vs.reduce((a,v)=>a+((v.billzLoc||{})[z]||0),0);sbBy[z]=vs.reduce((a,v)=>a+(v.loc[z]||0),0)}
+  const bzTot=STORES.reduce((a,z)=>a+bzBy[z],0),diffs=STORES.filter(z=>bzBy[z]!==sbBy[z]);
+  L.push('','🧾 BILLZ bilan solishtirish:','- BILLZ qoldiq: '+bzTot+' dona','- Stock Book qoldiq: '+qoldiq+' dona');
+  if(diffs.length){for(const z of diffs)L.push('- ⚠️ '+z+': BILLZ '+bzBy[z]+' / Stock Book '+sbBy[z]+' (farq '+(sbBy[z]-bzBy[z])+')')}else L.push('- ✅ Hamma do‘konda mos keladi')}
  return L.join('\n')}
+/* Small dialog: choose the period for ONE product report (empty = all time). Resolves {from,to} or null. */
+function askReportPeriod(p){return new Promise(res=>{
+ const d=dayStr,m0=today().slice(0,8)+'01',o=document.createElement('div');
+ o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+ o.innerHTML='<div style="background:var(--card,#fff);color:var(--tx,#111);border-radius:14px;padding:18px;max-width:380px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.3)"><h3 style="margin:0 0 4px">Report period</h3><div class="mu" style="margin-bottom:10px">'+esc(p.sku||p.name||'')+' — choose the dates to include. Leave empty for all time.</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-pr="all">All time</button><button class="btn sm" data-pr="7">Last 7 days</button><button class="btn sm" data-pr="30">Last 30 days</button><button class="btn sm" data-pr="m">This month</button></div><div style="display:flex;gap:8px"><label style="flex:1">From<input type="date" id="rp-from" style="width:100%"></label><label style="flex:1">To<input type="date" id="rp-to" style="width:100%"></label></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn sm" id="rp-cancel">Cancel</button><button class="btn sm pri" id="rp-ok">Send report</button></div></div>';
+ document.body.appendChild(o);const F1=o.querySelector('#rp-from'),T1=o.querySelector('#rp-to'),done=v=>{o.remove();res(v)};
+ o.querySelectorAll('[data-pr]').forEach(b=>b.onclick=()=>{const v=b.dataset.pr;if(v==='all'){F1.value='';T1.value=''}else if(v==='m'){F1.value=m0;T1.value=today()}else{F1.value=d(+v-1);T1.value=today()}});
+ o.querySelector('#rp-cancel').onclick=()=>done(null);o.onclick=e=>{if(e.target===o)done(null)};
+ o.querySelector('#rp-ok').onclick=()=>{const a=F1.value,b=T1.value;if(a&&b&&a>b){alert('"From" must not be after "To".');return}done({from:a,to:b})}})}
 async function sendProductReport(k,btn){
  const p=TREE.find(x=>x.k===k);if(!p)return;const old=btn?btn.textContent:'';
+ const per=await askReportPeriod(p);if(!per)return;
  if(btn){btn.disabled=true;btn.textContent='Sending…'}
  let msg='';
  try{const u=auth.currentUser;if(!u)throw new Error('Please sign in again.');
-  const r=await fetch('/.netlify/functions/product-report',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify({text:productReportText(p),model:String(p.sku||p.art||p.name||'')})});
+  const r=await fetch('/.netlify/functions/product-report',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+await u.getIdToken()},body:JSON.stringify({text:productReportText(p,per.from,per.to),model:String(p.sku||p.art||p.name||'')})});
   const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||('Server error '+r.status));msg='Sent ✓'}
  catch(e){msg='Failed';alert('Report was not sent: '+(e&&e.message||e))}
  if(btn){btn.textContent=msg;setTimeout(()=>{btn.textContent=old;btn.disabled=false},2200)}}
@@ -1206,6 +1267,11 @@ function csv(t){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"',rows=
 function shrink(f){return new Promise(r=>{const i=new Image();i.onload=()=>{const k=Math.min(1,700/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);r(c.toDataURL('image/jpeg',.6))};i.src=URL.createObjectURL(f)})}
 const AL={store:['store','shop','branch','dokon','магазин'],sku:['sku'],art:['article','art','artikul','артикул'],name:['name','product','productname','title','nomi','nom','название','наименование','наименованиетовара'],cat:['category','cat','toifa','категория'],brand:['brand','brend','бренд'],color:['color','colour','rang','цвет'],size:['size','olcham','ulcham','razmer','размер'],qty:['qty','quantity','amount','count','howmuch','pieces','miqdori','soni','количество','колво','кол','продано','колвосписания'],bc:['barcode','shtrixkod','штрихкод','баркод'],from:['отправитель'],to:['получатель'],status:['статус'],bid:['ид'],sdate:['датаотправки'],idate:['датаимпорта','дата'],iid:['идимпорта','idимпорта']};
 const nk=s=>String(s).toLowerCase().replace(/^\s*v_/,'').replace(/[^\p{L}]/gu,''),sn=v=>String(v||'').normalize('NFKC').toLowerCase().replace(/[’‘`ʻʼ]/g,"'").replace(/[^\p{L}\p{N}]/gu,'');
+/* 1.9.2: any spelling of a branch name (Warda bul., Amani Bulvar, Бульвар…) is turned into the official STORES name,
+   for new BILLZ rows AND for rows that were already saved under the raw BILLZ name. */
+const storeKey=v=>sn(v).replace(/boulevard|bulvari|bulvar|bulv|blvd|бульвар|бул|bul$/g,'boulevard'),_canonCache=new Map();
+const canonStore=v=>{if(!v)return v;let r=_canonCache.get(v);if(r===undefined){const k=storeKey(v);r=STORES.find(z=>storeKey(z)===k)||v;_canonCache.set(v,r)}return r};
+const fixMoveStores=x=>{const f=x.from?canonStore(x.from):x.from,t=x.to?canonStore(x.to):x.to;return f===x.from&&t===x.to?x:{...x,from:f,to:t}};
 async function readX(file){if(!/\.(xlsx|xls|xlsm|xlsb)$/i.test(file.name))throw new Error('Only Excel files (.xlsx or .xls) are accepted.');
  if(typeof XLSX==='undefined')throw new Error('The Excel reader did not load. Check your internet and refresh the page.');
  const wb=XLSX.read(await file.arrayBuffer()),al=Object.values(AL).flat();let best=null;
@@ -1222,7 +1288,7 @@ const fpOf=recs=>{const t=recs.map(r=>[r.type,r.from,r.to,r.date,vkRaw(r),r.qty]
 // BILLZ source rows receive deterministic IDs. If a 100-row Firestore batch succeeds and the next
 // batch fails, retrying writes to the same IDs instead of treating the first batch as the whole import.
 const isBillzMovement=r=>!!(r&&(r.bz||r.note==='Billz sync'));
-const billzLineKey=r=>[r.type||'',r.from||'',r.to||'',r.date||'',vkRaw(r),Math.round(+r.qty||0),r.ret?'return':'sale',r.ns?'nonstock':'stock',r.seller||'',r.bz||'',r.note==='Billz sync'?'billz-sales':''].join('~');
+const billzLineKey=r=>[r.type||'',canonStore(r.from)||'',canonStore(r.to)||'',r.date||'',vkRaw(r),Math.round(+r.qty||0),r.ret?'return':'sale',r.ns?'nonstock':'stock',r.seller||'',r.bz||'',r.note==='Billz sync'?'billz-sales':''].join('~');
 const stableHash=value=>{let a=0x811c9dc5,b=0x9e3779b9;for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);a=Math.imul(a^c,0x01000193);b=Math.imul(b^c,0x85ebca6b)}return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0')};
 const stableGroupId=(prefix,value)=>prefix+'_'+stableHash(String(value));
 function mergeMovesLocally(rows){
@@ -1513,7 +1579,7 @@ document.addEventListener('scroll',()=>tip.hidden=true,true);
 
 /* ---------- delete with reason ---------- */
 const ST=new Set(['in','move','out','rem']);
-const live=()=>moves.filter(x=>!x.del&&ST.has(x.type));
+const live=()=>moves.filter(x=>!x.del&&ST.has(x.type)).map(fixMoveStores);
 const liveG=t=>groupsFor(t).filter(g=>!g.items[0].del);
 const RS={mistake:'Created by mistake',free:'Someone took it for free',other:'Other reason'};
 let dg=null,dT='',dR='mistake',dNote='';
@@ -1686,7 +1752,7 @@ const bzCat=r=>{const c=(r.product_categories||r.categories||[])[0];return (c&&c
 const bzSettle=()=>new Promise(r=>setTimeout(r,400));
 async function bzShops(){const shops=await bzAll('/v1/shop',{only_allowed:'true'},j=>j.shops,100),map={};
  /* 1.9.1: tolerate spelling variants of the Boulevard branches (Bulvar, Bulvari, Бульвар) */
- const shopKey=v=>sn(v).replace(/boulevard|bulvari|bulvar|bulv|бульвар/g,'boulevard');
+ const shopKey=storeKey;
  shops.forEach(s=>{const z=STORES.find(x=>shopKey(x)===shopKey(s.name));if(z)map[s.id]=z});
  const ids=Object.keys(map);if(!ids.length)throw new Error('No Billz shop matches your stores ('+STORES.join(', ')+'). Billz shops: '+shops.map(s=>s.name).join(', '));
  return{map,ids,unused:shops.filter(s=>!map[s.id]).map(s=>s.name)}}
@@ -1772,7 +1838,7 @@ async function loadManagementAnalytics(){
   const norm=v=>sn(v||'');const storeMap=new Map(),sellerMap=new Map(),dailyMap=new Map();
   for(const id of selectedIds){const store=map[id],o=storeMap.get(store)||{store,revenue:0,profit:0,sold:0,returns:0,payments:paymentResults.find(x=>x.store===store)||anZeroPayments()};storeMap.set(store,o)}
   let revenue=0,grossRevenue=0,profit=0,discount=0,sold=0,returns=0,orders=0,profitAvailable=false,discountAvailable=false;
-  for(const r of sellerRows){const store=STORES.find(x=>norm(x)===norm(r.shop_name||map[r.shop_id]))||r.shop_name||map[r.shop_id]||'Unknown store';if(anState.store&&store!==anState.store)continue;const seller=String(r.seller_name||'Unassigned').trim()||'Unassigned',date=String(r.date||'').slice(0,10),gross=Number(r.gross_sales)||0,net=Number(r.net_gross_sales??r.gross_sales)||0,gp=Number(r.net_gross_profit)||0,disc=Number(r.discount_sum)||0,qty=Number(r.sold_measurement_value)||0,ret=Number(r.returned_measurement_value)||0,ord=Number(r.orders_count??r.transaction_count)||0;
+  for(const r of sellerRows){const store=canonStore(r.shop_name||map[r.shop_id])||'Unknown store';if(anState.store&&store!==anState.store)continue;const seller=String(r.seller_name||'Unassigned').trim()||'Unassigned',date=String(r.date||'').slice(0,10),gross=Number(r.gross_sales)||0,net=Number(r.net_gross_sales??r.gross_sales)||0,gp=Number(r.net_gross_profit)||0,disc=Number(r.discount_sum)||0,qty=Number(r.sold_measurement_value)||0,ret=Number(r.returned_measurement_value)||0,ord=Number(r.orders_count??r.transaction_count)||0;
    revenue+=net;grossRevenue+=gross;profit+=gp;discount+=disc;sold+=qty;returns+=ret;orders+=ord;if(r.net_gross_profit!=null)profitAvailable=true;if(r.discount_sum!=null)discountAvailable=true;
    const sk=store+'|'+seller,o=sellerMap.get(sk)||{seller,store,revenue:0,profit:0,sold:0,returns:0,orders:0};o.revenue+=net;o.profit+=gp;o.sold+=qty;o.returns+=ret;o.orders+=ord;sellerMap.set(sk,o);
    const st=storeMap.get(store)||{store,revenue:0,profit:0,sold:0,returns:0,payments:anZeroPayments()};st.revenue+=net;st.profit+=gp;st.sold+=qty;st.returns+=ret;storeMap.set(store,st);
@@ -1832,7 +1898,7 @@ async function bzSales(map,ids,from,to){
   if(!sold&&!returned)return;
   const a=bzAttr(r),pid=r.product_id||r.productId||'';
   const net=netRaw!=null&&netRaw!==''?Math.round(+netRaw||0):sold-returned;
-  rr.push({_r:i+1,store:map[r.shop_id]||r.shop_name||'',seller:String(r.seller_full_name||r.seller_name||'').trim(),name:r.product_base_name||r.product_name||'',art:r.product_sku||'',sku:r.product_sku||'',bc:r.product_barcode||'',productId:String(pid||''),product_id:String(pid||''),color:a.color,size:a.size,cat:bzCat(r),date:xDate(r.date),q:net,soldQty:sold,returnedQty:returned});
+  rr.push({_r:i+1,store:map[r.shop_id]||canonStore(r.shop_name)||'',seller:String(r.seller_full_name||r.seller_name||'').trim(),name:r.product_base_name||r.product_name||'',art:r.product_sku||'',sku:r.product_sku||'',bc:r.product_barcode||'',productId:String(pid||''),product_id:String(pid||''),color:a.color,size:a.size,cat:bzCat(r),date:xDate(r.date),q:net,soldQty:sold,returnedQty:returned});
  });
  await bzSettle();soLines=[];soSk=[];
  const res=await loadSales({name:'Billz'},false,rr);const n=await soSave(true);
@@ -2257,8 +2323,8 @@ async function bzProducts(allowBusy=false){if(bzBusy&&!allowBusy)return;const wa
     retail_price:r.retail_price??r.selling_price??r.price??null,
     supply_price:r.supply_price??r.purchase_price??r.cost_price??null,
     promo_price:r.promo_price??r.promotion_price??null};
-   (Array.isArray(r.shop_measurement_values)?r.shop_measurement_values:[]).forEach(q=>{const st=STORES.find(x=>sn(x)===sn(q.shop_name||''));if(st)v.billzLoc[st]=Math.round(+(q.active_measurement_value??q.total_active_measurement_value)||0)});
-   (Array.isArray(r.shop_prices)?r.shop_prices:[]).forEach(q=>{const st=STORES.find(x=>sn(x)===sn(q.shop_name||''));if(st)v.billzPrices[st]={retail:q.retail_price==null?null:+q.retail_price,supply:q.supply_price==null?null:+q.supply_price,promo:q.promo_price==null?null:+q.promo_price}});
+   (Array.isArray(r.shop_measurement_values)?r.shop_measurement_values:[]).forEach(q=>{const st=STORES.find(x=>storeKey(x)===storeKey(q.shop_name||''));if(st)v.billzLoc[st]=Math.round(+(q.active_measurement_value??q.total_active_measurement_value)||0)});
+   (Array.isArray(r.shop_prices)?r.shop_prices:[]).forEach(q=>{const st=STORES.find(x=>storeKey(x)===storeKey(q.shop_name||''));if(st)v.billzPrices[st]={retail:q.retail_price==null?null:+q.retail_price,supply:q.supply_price==null?null:+q.supply_price,promo:q.promo_price==null?null:+q.promo_price}});
    const uniq=bc?'bc:'+bc:(id?'id:'+id+'|'+col+'|'+size:(sku?'sku:'+sku+'|'+col+'|'+size:''));
    if(!uniq)continue;
    const val=[col,pic,size,brand,cat,baseName,sku,bc,id,parentId];
@@ -2323,7 +2389,7 @@ const _rn=render;render=function(){_rn();if(view==='out')saCard()};
 /* ---------- repair sales: compare saved sales with BILLZ per store + date ---------- */
 let rpPlan=null;
 function rpCompare({rows,map,moves:mv,from,to}){
- const bz={};rows.forEach(r=>{const st=map[r.shop_id]||r.shop_name||'',d=xDate(r.date);if(!st||!d||d<from||d>to)return;const k=d+'|'+st,o=bz[k]||(bz[k]={sold:0,returned:0,net:0});const sold=Math.max(0,Math.round(+r.sold_measurement_value||0)),returned=Math.max(0,Math.round(+r.returned_measurement_value||0));o.sold+=sold;o.returned+=returned;o.net+=sold-returned});
+ const bz={};rows.forEach(r=>{const st=map[r.shop_id]||canonStore(r.shop_name)||'',d=xDate(r.date);if(!st||!d||d<from||d>to)return;const k=d+'|'+st,o=bz[k]||(bz[k]={sold:0,returned:0,net:0});const sold=Math.max(0,Math.round(+r.sold_measurement_value||0)),returned=Math.max(0,Math.round(+r.returned_measurement_value||0));o.sold+=sold;o.returned+=returned;o.net+=sold-returned});
  const sy={};mv.forEach(x=>{if(x.del||x.type!=='out'||x.free||!(x.note==='Billz sync'||String(x.bz||'').startsWith('nightly-sale|')))return;const d=mdate(x);if(!d||d<from||d>to)return;const k=d+'|'+x.from,o=sy[k]||(sy[k]={sold:0,returned:0,net:0,ids:[]}),q=+x.qty||0;if(q>0&&!x.ret)o.sold+=q;else if(q<0||x.ret)o.returned+=Math.abs(q);o.net+=q;o.ids.push(x._id)});
  const keys=[...new Set([...Object.keys(bz),...Object.keys(sy)])].sort();
  return keys.map(k=>{const a=sy[k]||{sold:0,returned:0,net:0,ids:[]},b=bz[k]||{sold:0,returned:0,net:0},[d,st]=k.split('|');return{d,st,sysSold:a.sold,sysReturned:a.returned,sysNet:a.net,bzSold:b.sold,bzReturned:b.returned,bzNet:b.net,soldDiff:a.sold-b.sold,returnedDiff:a.returned-b.returned,netDiff:a.net-b.net,ids:a.ids}}).filter(o=>o.soldDiff!==0||o.returnedDiff!==0);
@@ -2524,8 +2590,8 @@ renderRep=function(){
  const daily=$('#dailySalesReport'),tg=$('#accessManagementCard');
  const rest=[...host.children].filter(x=>x!==daily&&x!==tg);
  host.innerHTML='';
- host.insertAdjacentHTML('beforeend',`<div class="ph1"><div><h1>Reports</h1><div class="mu">Daily sales first. Extra analytics and settings are kept below.</div></div></div><div id="reportDailyMount"></div><details id="reportMore" class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:750;font-size:16px;padding:4px 0">More reports & analytics <span class="mu">· weekly, monthly, colors, sizes, imports and Excel</span></summary><div id="reportMoreMount" style="margin-top:12px"></div></details><details id="reportAccess" class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:750;font-size:16px;padding:4px 0">Access Management <span class="mu">· connected group & group-member access</span></summary><div id="reportAccessMount" style="margin-top:12px"></div></details>`);
- const dm=$('#reportDailyMount'),mm=$('#reportMoreMount'),tm=$('#reportAccessMount');
+ host.insertAdjacentHTML('beforeend',`<div class="ph1"><div><h1>Reports</h1><div class="mu">Daily sales first. Extra analytics and settings are kept below.</div></div></div><div id="reportDailyMount"></div><div class="card" id="prCard" style="margin-top:12px"><h3 style="margin:0 0 4px">📅 Period report to group</h3><div class="mu" style="margin-bottom:10px">Imports, sales and stock for ONE product (type its SKU) or for ALL products, inside the dates you choose. Sent to the connected Telegram group.</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" data-prp="7">Last 7 days</button><button class="btn sm" data-prp="30">Last 30 days</button><button class="btn sm" data-prp="m">This month</button></div><div style="margin-bottom:10px"><label>Product (SKU or name) — leave empty for ALL products<br><input type="text" id="prp-sku" list="prp-skus" placeholder="e.g. KK-1" style="width:100%;max-width:320px"></label><datalist id="prp-skus"></datalist></div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><label>From<br><input type="date" id="prp-from"></label><label>To<br><input type="date" id="prp-to"></label><button class="btn sm" id="prp-prev">Preview</button><button class="btn sm pri" id="prp-send">Send to group</button></div><pre id="prp-out" class="mu" style="white-space:pre-wrap;margin:10px 0 0;display:none"></pre></div><details id="reportMore" class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:750;font-size:16px;padding:4px 0">More reports & analytics <span class="mu">· weekly, monthly, colors, sizes, imports and Excel</span></summary><div id="reportMoreMount" style="margin-top:12px"></div></details><details id="reportAccess" class="card" style="margin-top:12px"><summary style="cursor:pointer;font-weight:750;font-size:16px;padding:4px 0">Access Management <span class="mu">· connected group & group-member access</span></summary><div id="reportAccessMount" style="margin-top:12px"></div></details>`);
+ const dm=$('#reportDailyMount'),mm=$('#reportMoreMount'),tm=$('#reportAccessMount');wirePeriodReport();
  if(daily)dm.appendChild(daily);
  rest.forEach(x=>mm.appendChild(x));
  if(tg)tm.appendChild(tg);

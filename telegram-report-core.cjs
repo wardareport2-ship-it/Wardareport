@@ -573,7 +573,7 @@ async function collectBillz(rangeFrom, rangeTo, opts = {}) {
   const shops = Array.isArray(shopsBody.shops) ? shopsBody.shops : [];
   if (!shops.length) throw new Error('BILLZ returned no accessible shops.');
   const canonical = ['Warda', 'Amani', 'Afiya noor', 'Warda 2', 'Warda Boulevard', 'Amani Boulevard'];
-  const normalize = v => String(v || '').toLowerCase().replace(/[^a-z0-9а-яё]/g, '').replace(/boulevard|bulvari|bulvar|bulv|бульвар/g, 'boulevard');
+  const normalize = v => String(v || '').toLowerCase().replace(/[^a-z0-9а-яё]/g, '').replace(/boulevard|bulvari|bulvar|bulv|blvd|бульвар|бул|bul$/g, 'boulevard');
   const storeFor = id => { const s = shops.find(x => String(x.id) === String(id)); if (!s) return ''; const known = canonical.find(n => normalize(n) === normalize(s.name)); return known || String(s.name || 'Unknown store'); };
   const shopIds = shops.map(s => s.id).filter(Boolean);
   const shopNameById = new Map(shops.map(s => [String(s.id), storeFor(s.id)]));

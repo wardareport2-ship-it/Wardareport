@@ -3,3 +3,20 @@ Data shows only if the BILLZ shop name matches. 1.9.1 makes the match tolerant o
 If a branch still shows no data: Stock Book > BILLZ > Sync, then read the log line "Shops: ... (not used: ...)".
 A BILLZ shop listed under "not used" has a name that does not match any branch; send that name.
 New branches only get numbers after a sync (imports, transfers, sales) from the start date.
+
+1.9.2: BILLZ shops named "Warda bul." / "Amani bul." (abbreviation) now match Warda Boulevard / Amani Boulevard.
+       Also accepts "blvd" and "бул". Changed in index.html (bzShops) and both telegram-report-core.cjs copies.
+
+1.9.2 (part 2): Wrong locations in reports.
+  - Sales saved earlier under the raw BILLZ shop name ("Warda bul.") are now shown under the official branch
+    (Warda Boulevard / Amani Boulevard) everywhere the app reads movements (live()), with no data rewrite.
+  - Re-sync cannot double-count those old rows (dedupe key uses the official store name).
+  - Per-product Telegram report: "Report" button now asks for a period (From / To, presets, or all time).
+    Imports and sales are counted only inside the period; stock (Qoldiq) is always current.
+
+1.9.2 (part 3): BILLZ stock per branch was matched by exact shop name, so "Warda bul." / "Amani bul." stock was never loaded
+  (BILLZ stock = 0 for the Boulevard branches). Now matched with the same tolerant rule.
+  Product report now ends with a "BILLZ bilan solishtirish" block: BILLZ stock vs Stock Book stock, per branch, with differences marked.
+
+1.9.2 (part 4): Reports > 'Period report to group': overall imports/sales/returns per branch + top 10 products for chosen dates; Preview and Send.
+1.9.2 (part 5): Period report card has a Product (SKU/name) field: one product or all products for the chosen dates.
